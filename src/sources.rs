@@ -343,6 +343,21 @@ fn parse_page(data: &[u8]) -> Result<Page> {
     );
     Ok(page)
 }
+fn accepted_type(ct: &str, json: bool) -> bool {
+    if json {
+        matches!(
+            ct,
+            "application/json" | "application/vnd.pypi.simple.v1+json"
+        )
+    } else {
+        // Some PyPI artifacts carry the storage provider's binary/octet-stream.
+        // Origin, filename, SHA-256 and wheel structure are checked independently.
+        matches!(
+            ct,
+            "application/octet-stream" | "binary/octet-stream" | "application/zip"
+        )
+    }
+}
 fn response(res: reqwest::blocking::Response, max: usize, json: bool) -> Result<Vec<u8>> {
     ensure!(
         res.status().as_u16() == 200 && res.content_length().is_none_or(|l| l <= max as u64),
@@ -356,17 +371,7 @@ fn response(res: reqwest::blocking::Response, max: usize, json: bool) -> Result<
         .split(';')
         .next()
         .unwrap_or("");
-    ensure!(
-        if json {
-            matches!(
-                ct,
-                "application/json" | "application/vnd.pypi.simple.v1+json"
-            )
-        } else {
-            matches!(ct, "application/octet-stream" | "application/zip")
-        },
-        "type"
-    );
+    ensure!(accepted_type(ct, json), "unexpected response type");
     let mut buf = Vec::new();
     res.take(max as u64 + 1).read_to_end(&mut buf)?;
     ensure!(buf.len() <= max, "size");
@@ -410,6 +415,13 @@ fn select(raw: &[u8], n: &str, v: &str) -> Result<File> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn artifact_media_types() {
+        assert!(accepted_type("binary/octet-stream", false));
+        assert!(!accepted_type("binary/octet-stream", true));
+        assert!(!accepted_type("text/html", false));
+        assert!(!accepted_type("application/json", false));
+    }
     #[test]
     fn pages() {
         assert!(parse_page(b"{}").unwrap().vulns.is_empty());
