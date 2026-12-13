@@ -8,7 +8,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const LOCKS: &[(&str, &str)] = &[
+pub(crate) const LOCKS: &[(&str, &str)] = &[
     ("package-lock.json", "npm"),
     ("pnpm-lock.yaml", "npm"),
     ("yarn.lock", "npm"),
@@ -71,7 +71,7 @@ pub fn single_lock() -> Result<PathBuf> {
     }
     Ok(files.remove(0))
 }
-pub fn init(dir: &Path, json_output: bool) -> Result<u8> {
+pub fn discover(dir: &Path) -> Result<(Vec<Value>, Vec<String>)> {
     ensure!(dir.symlink_metadata()?.is_dir(), "directory required");
     let mut items = vec![];
     let mut commands = vec![];
@@ -139,6 +139,10 @@ pub fn init(dir: &Path, json_output: bool) -> Result<u8> {
     if commands.is_empty() {
         commands.push("adg demo".into())
     }
+    Ok((items, commands))
+}
+pub fn init(dir: &Path, json_output: bool) -> Result<u8> {
+    let (items, commands) = discover(dir)?;
     if json_output {
         println!(
             "{}",
@@ -157,7 +161,7 @@ pub fn init(dir: &Path, json_output: bool) -> Result<u8> {
                 i["scope"].as_str().unwrap()
             )
         }
-        println!("Run from the inspected directory:");
+        println!("Run adg ui for a local browser report or try these commands:");
         for c in &commands {
             println!("  {c}")
         }

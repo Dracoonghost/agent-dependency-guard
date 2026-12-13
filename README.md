@@ -8,28 +8,27 @@
 
 In this example, the app never asks for a second SDK. A dependency brings in a file under a reserved import name. ADG spots the conflict from the wheel contents, even when no advisory is available and the expected owner is absent.
 
-> **Scanner preview · 0.2.0-alpha.3**
+> **Scanner preview · 0.2.0-alpha.4**
 >
 > A block is a finding and a nonzero exit code. ADG does not intercept pip, approve an installation or prevent another process from installing software.
 
 ## Quickstart
 
-**With GitHub CLI** · From a trusted Git checkout, install the matching preview without Rust on Apple silicon or Linux x86-64. Requires an authenticated `gh` and a successful, unexpired build for this commit.
+Install from Terminal on macOS or Linux with [Rust and Cargo](https://rustup.rs/) 1.94 or newer. This builds the preview locally, with no ZIP or GitHub sign-in.
 
 ```sh
-sh packaging/install-preview.sh
+cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --branch feature/workspace-staging --locked --features mcp agent-dependency-guard
 ```
 
-**Manual download** · Download a matching CLI preview from a successful [Check run](https://github.com/Dracoonghost/agent-dependency-guard/actions/workflows/check.yml) for this branch. [Verify and extract the archive](docs/install.md), then run `sh install.sh` in the extracted directory. Preview artifacts expire after 14 days and GitHub may require sign-in to download them.
-
-**From source** · From the checkout containing this README, use [Rust and Cargo](https://rustup.rs/) 1.94 or newer. The first build downloads crates unless already cached.
+**Open your first report** from a project directory.
 
 ```sh
-cargo install --path . --locked --features mcp
-adg
+adg ui
 ```
 
-Run **`adg` in your project** to see which files it recognizes and what to run next. It makes no changes or network requests. Run `adg demo` for a guided example or `adg doctor` to check your setup.
+Explore an example with `adg ui --demo` or stay in the terminal with `adg`. The browser report is a local snapshot with searchable dependencies, findings and suggested actions. It makes no network requests. Rerun the command after changing your dependencies.
+
+[Installation options and troubleshooting](docs/install.md) · The optional prebuilt Mac preview is unsigned. If macOS blocks it, leave system protections enabled and use the local build above.
 
 | If you have | Start with | Result |
 |---|---|---|

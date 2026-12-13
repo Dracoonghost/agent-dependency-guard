@@ -9,7 +9,7 @@ hash() {
     else shasum -a 256 "$1"; fi
 }
 [ -f adg ] && [ ! -L adg ] && [ -f SHA256SUMS ] || { echo "Incomplete bundle." >&2; exit 2; }
-expected=$(cat SHA256SUMS)
+expected=$(awk '$2=="adg" {print $1 "  adg"}' SHA256SUMS)
 [ "$(hash adg)" = "$expected" ] || { echo "ADG checksum mismatch." >&2; exit 2; }
 dest="$HOME/.local/bin"
 mkdir -p "$dest"
@@ -27,10 +27,13 @@ trap 'exit 1' HUP INT TERM
 cp adg "$tmp"
 chmod 755 "$tmp"
 cmp -s adg "$tmp"
-"$tmp" doctor >/dev/null
+if ! "$tmp" doctor >/dev/null; then
+    echo "ADG could not start. Leave macOS protections enabled. See docs/install.md for the local source build." >&2
+    exit 2
+fi
 ln "$tmp" "$dest/adg"
 echo "Installed $dest/adg"
 case ":$PATH:" in
-    *":$dest:"*) echo 'Run adg in your project or try adg demo.' ;;
+    *":$dest:"*) echo 'Run adg ui in your project or try adg demo.' ;;
     *) echo 'Run "$HOME/.local/bin/adg" demo or add $HOME/.local/bin to PATH.' ;;
 esac

@@ -7,6 +7,7 @@ mod diagnostics;
 mod locks;
 #[cfg(feature = "mcp")]
 mod mcp;
+mod ui;
 mod workspace;
 use adg::{Decision, Policy, Report, bounded, lock::pin, sources::Sources};
 use anyhow::{Context, Result, ensure};
@@ -45,6 +46,17 @@ struct Args {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Open an offline report in the browser. Use --output to save without opening.
+    Ui {
+        /// Project directory, supported manifest or ADG JSON lock.
+        path: Option<PathBuf>,
+        /// Explore three fictional dependency reviews.
+        #[arg(long, conflicts_with = "path")]
+        demo: bool,
+        /// Save as a new .html file instead of opening a browser.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Experimental offline preparation of a separate, inactive Python tree.
     #[cfg(all(unix, feature = "staging"))]
     Stage {
@@ -164,6 +176,20 @@ fn is_project_input(pins: &[String]) -> bool {
         && (path.is_dir() || adg::project::FILES.iter().any(|name| path.ends_with(name)))
 }
 fn run(args: Args) -> Result<u8> {
+    if let Command::Ui { path, demo, output } = args.command {
+        if args.public
+            || args.json
+            || args.policy.is_some()
+            || args.rules.is_some()
+            || (demo && args.cache.is_some())
+        {
+            eprintln!(
+                "The browser report uses the built-in policy offline. Use --output FILE.html or run a CLI scan for other options."
+            );
+            return Ok(2);
+        }
+        return ui::run(path, demo, output, args.cache);
+    }
     #[cfg(all(unix, feature = "staging"))]
     if let Command::Stage { vault, action } = args.command {
         ensure!(
@@ -532,7 +558,8 @@ fn run(args: Args) -> Result<u8> {
         Command::Serve { .. } | Command::Connect { .. } => unreachable!(),
         #[cfg(all(unix, feature = "staging"))]
         Command::Stage { .. } => unreachable!(),
-        Command::Init { .. }
+        Command::Ui { .. }
+        | Command::Init { .. }
         | Command::Audit { .. }
         | Command::Diff { .. }
         | Command::Rules { .. }

@@ -7,6 +7,7 @@ Run these examples from the repository root after installing the CLI.
 | Command | Coverage |
 |---|---|
 | `adg` or `adg init [PATH]` | Read-only discovery and next steps. No network or project changes. |
+| `adg ui [PATH]` | [Open a local browser report](install.md#browser-reports). Use --demo for fictional examples or --output FILE.html to export without opening. |
 | `adg audit [FILE]` | [Advisory inventory](coverage.md) for npm, pnpm, Yarn Classic, Gradle, Maven, RubyGems, Cargo, Go, Composer and NuGet. Omit FILE for a single unambiguous offline input. Public queries always require a filename. |
 | `adg stage --vault DIR review` | [Experimental inactive tree](staging.md), Unix staging feature only. |
 | `adg demo` | Run three offline ownership scenarios with a fixed demonstration policy. |

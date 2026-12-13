@@ -5,7 +5,7 @@ Generated from offline Cargo metadata on macOS arm64. Registry access and cargo-
 | Crate | Version | Rust floor | License expression | Build script | Features |
 |---|---|---|---|---|---|
 | adler2 | 2.0.1 | ? | 0BSD OR MIT OR Apache-2.0 | False |  |
-| agent-dependency-guard | 0.2.0-alpha.3 | 1.94 | Apache-2.0 | False | default, mcp, staging |
+| agent-dependency-guard | 0.2.0-alpha.4 | 1.94 | Apache-2.0 | False | default, mcp, staging |
 | anstream | 0.6.21 | 1.66.0 | MIT OR Apache-2.0 | False | auto, default, wincon |
 | anstyle | 1.0.13 | 1.66.0 | MIT OR Apache-2.0 | False | default, std |
 | anstyle-parse | 0.2.7 | 1.66.0 | MIT OR Apache-2.0 | False | default, utf8 |

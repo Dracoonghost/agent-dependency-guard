@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-alpha.4 · Installation and browser preview
+
+- Build from Git in one Cargo command. Unpack a CI preview only once.
+- Open a private, searchable offline report with adg ui. Export a standalone HTML snapshot or try a fictional example.
+- Add a separate macOS release gate for Developer ID signing, notarization and Gatekeeper assessment. The preview remains unsigned.
+
 ## 0.2.0-alpha.3 · Developer preview
 
 - Package the tested CLI with an offline installer for macOS arm64 and Linux x86-64.

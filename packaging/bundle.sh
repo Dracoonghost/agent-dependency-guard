@@ -1,8 +1,8 @@
 #!/bin/sh
-# Package exactly the reviewed files. Build the MCP binary first.
+# GitHub Actions adds the only ZIP. Keep the upload directory flat and fresh.
 set -eu
-cd "$(dirname "$0")/.."
-export COPYFILE_DISABLE=1
+cd -P "$(dirname "$0")/.."
+umask 077
 bin=target/release/adg
 "$bin" doctor >/dev/null
 "$bin" connect --help >/dev/null
@@ -10,19 +10,14 @@ if "$bin" stage --help >/dev/null 2>&1; then
     echo 'Refusing to distribute a staging build.' >&2
     exit 2
 fi
-name=adg-$(uname -s)-$(uname -m)
-mkdir -p target/bundles
-tmp=$(mktemp -d "$PWD/target/bundles/build.XXXXXXXX")
-trap 'rm -rf "$tmp"' EXIT
-cp "$bin" LICENSE packaging/install.sh packaging/START.md "$tmp/"
+mkdir -p target
+out=$(mktemp -d "$PWD/target/preview.XXXXXXXX")
+cp "$bin" LICENSE packaging/install.sh packaging/START.md "$out/"
 (
-    cd "$tmp"
-    if command -v sha256sum >/dev/null; then sha256sum adg > SHA256SUMS
-    else shasum -a 256 adg > SHA256SUMS; fi
-    tar -czf archive.tar.gz adg LICENSE SHA256SUMS START.md install.sh
+    cd "$out"
+    if command -v sha256sum >/dev/null; then sha256sum adg install.sh > SHA256SUMS
+    else shasum -a 256 adg install.sh > SHA256SUMS; fi
+    cat SHA256SUMS >&2
+    printf 'ADG_BINARY_SHA256=%s\n' "$(awk '$2=="adg" {print $1}' SHA256SUMS)" >&2
 )
-mv "$tmp/archive.tar.gz" "target/bundles/$name.tar.gz"
-cd target/bundles
-if command -v sha256sum >/dev/null; then sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
-else shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"; fi
-cat "$name.tar.gz.sha256"
+printf '%s\n' "$out"

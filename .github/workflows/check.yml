@@ -26,6 +26,10 @@ jobs:
       - run: python3 tests/test_targets.py
       - run: python3 tests/test_projects.py
       - run: python3 tests/test_workspace.py
+      - run: python3 tests/test_ui.py
+      - name: Render the offline demo in Chrome
+        if: matrix.os == 'ubuntu-24.04' && matrix.toolchain == 'stable'
+        run: sh tests/test_report_browser.sh
       - run: python3 tests/test_resolver.py
       - run: target/debug/adg doctor
       - name: Validate review rule packs
@@ -48,19 +52,19 @@ jobs:
         if: matrix.os == 'ubuntu-24.04' && matrix.toolchain == 'stable' && github.event_name == 'push'
         run: python3 tests/isolated_linux.py
       - name: Build and smoke-test the CLI preview
+        id: preview
         if: matrix.toolchain == 'stable' && github.event_name == 'push'
         run: |
           cargo build --release --locked --features mcp
-          sh packaging/bundle.sh
-          sh tests/test_bundle.sh target/bundles/*.tar.gz
-          sh tests/test_preview.sh target/bundles/*.tar.gz
+          bundle=$(sh packaging/bundle.sh)
+          sh tests/test_bundle.sh "$bundle"
+          sh tests/test_preview.sh "$bundle"
+          echo "dir=$bundle" >> "$GITHUB_OUTPUT"
       - name: Keep the tested CLI preview for 14 days
         if: matrix.toolchain == 'stable' && github.event_name == 'push'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: adg-${{ runner.os }}-${{ runner.arch }}
-          path: |
-            target/bundles/*.tar.gz
-            target/bundles/*.tar.gz.sha256
+          path: ${{ steps.preview.outputs.dir }}
           if-no-files-found: error
           retention-days: 14

@@ -1,9 +1,15 @@
-# Agent Dependency Guard preview
+# Agent Dependency Guard • CLI preview
 
-Use only a trusted archive for your OS and CPU. These development builds are unsigned. Verify the archive hash against the build log before opening it. The bundled checksum detects corruption and cannot authenticate the author.
+This is a terminal tool. Opening the executable in Finder does not install it. Preview builds do not have Apple Developer ID signatures or notarization. If macOS reports that the developer cannot be verified, stop and use the local build below. Keep system protections enabled.
 
-Run `sh install.sh` from the extracted folder for a user-only installation. It checks the binary, runs the offline diagnostic and places adg in ~/.local/bin. It leaves existing executables and shell configuration untouched. Or run `./adg demo` directly without installing.
+With Rust 1.94 or newer, build from the reviewed branch in Terminal.
 
-Try `adg` in a project directory, then follow its suggestions. `adg demo` runs offline with fictional packages. For a private project, keep public queries disabled. UNKNOWN usually means missing evidence. No result authorizes installation.
+```sh
+cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --branch feature/workspace-staging --locked --features mcp agent-dependency-guard
+```
 
-To uninstall, remove only the binary installed by this script at ~/.local/bin/adg. Remove any optional MCP configuration you added. Caches you selected remain until removed separately.
+On a system that accepts the preview, compare the SHA-256 hashes for adg and install.sh with the matching GitHub build log. Run `sh install.sh` in this directory. It checks the binary, runs the offline diagnostic and installs in ~/.local/bin without changing shell configuration or replacing another executable.
+
+Run `adg ui --demo` to try an example, then `adg ui` in your project. The local report stays on this computer. No result authorizes installation.
+
+To uninstall the preview remove only the copy installed by this script. For the Cargo build use `cargo uninstall agent-dependency-guard`.
