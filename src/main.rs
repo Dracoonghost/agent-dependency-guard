@@ -59,7 +59,7 @@ enum Command {
         path: PathBuf,
     },
     /// List locked versions. Query OSV only with explicit --public.
-    Audit { path: PathBuf },
+    Audit { path: Option<PathBuf> },
     /// Check a rule pack and its fixtures without activating it.
     Rules {
         #[command(subcommand)]
@@ -135,8 +135,16 @@ enum Command {
 #[cfg(all(unix, feature = "staging"))]
 enum StageAction {
     Review,
-    Approve { digest: String },
-    Prepare { receipt: String },
+    Approve {
+        digest: String,
+    },
+    Prepare {
+        receipt: String,
+    },
+    /// Recheck a prepared tree and its evidence without modifying its files.
+    Verify {
+        receipt: String,
+    },
 }
 #[derive(Subcommand)]
 enum RuleAction {
@@ -165,6 +173,7 @@ fn run(args: Args) -> Result<u8> {
         let result = match action {
             StageAction::Review => adg::staging::review(&vault),
             StageAction::Approve { digest } => adg::staging::approve(&vault, &digest),
+            StageAction::Verify { receipt } => adg::staging::recheck(&vault, &receipt),
             StageAction::Prepare { receipt } => adg::staging::prepare(&vault, &receipt),
         };
         match result {
@@ -195,7 +204,17 @@ fn run(args: Args) -> Result<u8> {
             args.policy.is_none() && args.rules.is_none(),
             "advisories only"
         );
-        let result = workspace::audit(path, args.public, args.cache, args.json);
+        let selected = match path {
+            Some(p) => p.clone(),
+            None if !args.public => workspace::single_lock()?,
+            None => {
+                eprintln!(
+                    "For public lookups, first review the offline inventory and specify a lock filename."
+                );
+                anyhow::bail!("explicit path required")
+            }
+        };
+        let result = workspace::audit(&selected, args.public, args.cache, args.json);
         if result.is_err() && !args.json {
             eprintln!(
                 "Cannot audit this lock. Run adg init to see formats. Check registry sources, exact versions, supported lock schema and private cache permissions."
@@ -294,7 +313,7 @@ fn run(args: Args) -> Result<u8> {
         );
         let (_, mut value) = workspace::review(path, false, args.cache)?;
         value["snapshot"] = true.into();
-        return mcp::serve_snapshot(serde_json::to_string(&value)?);
+        return mcp::serve_snapshot(value);
     }
     let custom = args.policy.is_some();
     let mut p = Policy::parse(&match args.policy {

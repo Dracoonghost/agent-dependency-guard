@@ -89,8 +89,12 @@ fn inspect(root: &Path) -> Result<(Report, Inventory, String)> {
             );
         }
     }
+    report.checks.insert(
+        "staging-executable-sha256".into(),
+        digest(&bounded(&std::env::current_exe()?, 128 * 1024 * 1024)?),
+    );
     let id = digest(&serde_json::to_vec(&(
-        "inactive-tree-v1",
+        "inactive-tree-v2",
         root.canonicalize()?,
         report.scanner,
         &report.graph,
@@ -136,7 +140,13 @@ pub fn approve(root: &Path, id: &str) -> Result<Value> {
 }
 
 fn verify(base: &Path, dir: &Path, expected: &mut Inventory) -> Result<()> {
+    ensure!(
+        dir.symlink_metadata()?.is_dir() && dir.strip_prefix(base)?.components().count() <= 32,
+        "tree directory"
+    );
+    let mut nonempty = false;
     for item in fs::read_dir(dir)? {
+        nonempty = true;
         let item = item?;
         let path = item.path();
         if item.file_type()?.is_dir() {
@@ -145,17 +155,33 @@ fn verify(base: &Path, dir: &Path, expected: &mut Inventory) -> Result<()> {
             let name = path.strip_prefix(base)?.to_str().context("member")?;
             ensure!(
                 item.file_type()?.is_file()
+                    && item.metadata()?.nlink() == 1
+                    && item.metadata()?.mode() & 0o7777 == 0o400
                     && expected.remove(name).context("unexpected file")?
                         == digest(&bounded(&path, 25 * 1024 * 1024)?),
                 "inventory mismatch"
             );
         }
     }
+    ensure!(nonempty, "empty directory");
     Ok(())
 }
 
-fn build(root: &Path, dir: &Path, receipt: &str) -> Result<Value> {
+fn approval(root: &Path, dir: &Path, receipt: &str) -> Result<Value> {
     let record: Value = serde_json::from_slice(&bounded(&dir.join("approval.json"), 4096)?)?;
+    let issued = record["issued"].as_u64().context("timestamp")?;
+    ensure!(
+        record["receipt"] == receipt
+            && record["operator_uid"] == root.metadata()?.uid()
+            && record["expires"].as_u64() == Some(issued.checked_add(900).context("expiry")?)
+            && record["install_authorized"] == false,
+        "receipt mismatch"
+    );
+    Ok(record)
+}
+
+fn build(root: &Path, dir: &Path, receipt: &str) -> Result<Value> {
+    let record = approval(root, dir, receipt)?;
     let issued = record["issued"].as_u64().context("timestamp")?;
     let valid = || now().is_ok_and(|t| t >= issued && t - issued < 900);
     ensure!(record["receipt"] == receipt && valid(), "expired");
@@ -190,7 +216,7 @@ fn build(root: &Path, dir: &Path, receipt: &str) -> Result<Value> {
     Ok(result)
 }
 
-pub fn prepare(root: &Path, receipt: &str) -> Result<Value> {
+fn receipt_dir(root: &Path, receipt: &str) -> Result<std::path::PathBuf> {
     check_vault(root)?;
     ensure!(
         receipt
@@ -200,6 +226,38 @@ pub fn prepare(root: &Path, receipt: &str) -> Result<Value> {
     );
     let dir = root.join(receipt);
     ensure!(dir.symlink_metadata()?.is_dir(), "receipt directory");
+    Ok(dir)
+}
+
+pub fn recheck(root: &Path, receipt: &str) -> Result<Value> {
+    let dir = receipt_dir(root, receipt)?;
+    let record = approval(root, &dir, receipt)?;
+    let result: Value = serde_json::from_slice(&bounded(&dir.join("verified.json"), 4096)?)?;
+    let consumed = std::str::from_utf8(&bounded(&dir.join("consumed"), 32)?)?.parse::<u64>()?;
+    let at = result["at"].as_u64().context("verified time")?;
+    ensure!(
+        !dir.join("failed").try_exists()?
+            && result["receipt"] == receipt
+            && result["outcome"] == "verified-inactive"
+            && result["install_authorized"] == false
+            && record["issued"].as_u64().context("issue")? <= consumed
+            && consumed <= at
+            && at <= now()?
+            && at < record["expires"].as_u64().context("expiry")?,
+        "receipt state"
+    );
+    let (_, mut expected, id) = inspect(root)?;
+    ensure!(record["plan"] == id && result["plan"] == id, "changed plan");
+    let tree = dir.join("tree");
+    verify(&tree, &tree, &mut expected)?;
+    ensure!(expected.is_empty(), "missing entries");
+    Ok(
+        json!({"receipt":receipt,"plan":id,"outcome":"rechecked-inactive","install_authorized":false}),
+    )
+}
+
+pub fn prepare(root: &Path, receipt: &str) -> Result<Value> {
+    let dir = receipt_dir(root, receipt)?;
     write_new(&dir.join("consumed"), now()?.to_string().as_bytes())?;
     let result = build(root, &dir, receipt);
     if result.is_err() {

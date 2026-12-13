@@ -18,11 +18,14 @@ target/debug/adg stage --vault "$VAULT" review
 target/debug/adg stage --vault "$VAULT" approve "$PLAN_DIGEST"
 # Use the receipt printed by approve within 15 minutes.
 target/debug/adg stage --vault "$VAULT" prepare "$RECEIPT"
+target/debug/adg stage --vault "$VAULT" verify "$RECEIPT"
 ```
 
-Review requires a complete graph and an ALLOW result. The staging digest binds the vault path, scanner version, review graph including wheel digests and target, policy, evidence and expected files. The target is a declaration. No runtime image is verified. Approval records the operator UID and time. A receipt can be consumed once. A fresh approval is required after any failure or interruption.
+Review requires a complete graph and an ALLOW result. The staging digest binds the vault path, scanner version and executable SHA-256, review graph including wheel digests and target, policy, evidence and expected files. The target is a declaration. No runtime image is verified. Approval records the operator UID and time. A receipt can be consumed once. A fresh approval is required after any failure or interruption.
 
 Only simple Python module paths and METADATA, WHEEL and RECORD are accepted. Startup hooks, relocation, native code, data files and extra metadata are excluded. The Rust reader checks the bytes again before writing to a temporary directory. A separate pass rehashes each file from disk, checks for missing or unexpected files and rechecks the plan before renaming the directory to `$VAULT/$RECEIPT/tree`. No pip, Python, package scripts or network requests run during staging.
+
+Verify rechecks the operator UID, receipt timeline, policy, current evidence, executable and tree. It rejects unexpected files, empty directories, changed hashes, hard links, symbolic links and unexpected file modes. Verification cannot renew an approval or activate a tree.
 
 Each receipt directory retains approval.json, a consumed marker and a verification record or failure marker. A verification record alone does not indicate that the final rename succeeded. A crash can leave temporary files. Inspect the directory and remove it manually when no longer needed. No automatic cleanup, signing, rollback or tamper-resistant log is provided.
 

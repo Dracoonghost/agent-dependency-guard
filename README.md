@@ -14,7 +14,13 @@ In this example, the app never asks for a second SDK. A dependency brings in a f
 
 ## Quickstart
 
-**Without Rust** · Download a matching CLI preview from a successful [Check run](https://github.com/Dracoonghost/agent-dependency-guard/actions/workflows/check.yml) for this branch. [Verify and extract the archive](docs/install.md), then run `sh install.sh` in the extracted directory. Preview artifacts expire after 14 days and GitHub may require sign-in to download them.
+**With GitHub CLI** · From a trusted Git checkout, install the matching preview without Rust on Apple silicon or Linux x86-64. Requires an authenticated `gh` and a successful, unexpired build for this commit.
+
+```sh
+sh packaging/install-preview.sh
+```
+
+**Manual download** · Download a matching CLI preview from a successful [Check run](https://github.com/Dracoonghost/agent-dependency-guard/actions/workflows/check.yml) for this branch. [Verify and extract the archive](docs/install.md), then run `sh install.sh` in the extracted directory. Preview artifacts expire after 14 days and GitHub may require sign-in to download them.
 
 **From source** · From the checkout containing this README, use [Rust and Cargo](https://rustup.rs/) 1.94 or newer. The first build downloads crates unless already cached.
 

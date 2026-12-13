@@ -78,6 +78,7 @@ def verify():
         token=operator("approve",review["plan"])["receipt"]
         receipt=vault/token
         assert operator("prepare",token)["outcome"]=="verified-inactive"
+        assert operator("verify",token)["outcome"]=="rechecked-inactive"
         tree=root/"site-packages"
         shutil.copytree(receipt/"tree",tree)
         assert {str(p.relative_to(tree)):hashlib.sha256(p.read_bytes()).hexdigest()

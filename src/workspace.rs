@@ -53,6 +53,24 @@ const SIGNS: &[(&str, &str)] = &[
     ("AGENTS.md", "Agent instructions"),
 ];
 
+pub fn single_lock() -> Result<PathBuf> {
+    let mut files = vec![];
+    for &(file, _) in LOCKS {
+        match Path::new(file).symlink_metadata() {
+            Ok(meta) if meta.is_file() => files.push(PathBuf::from(file)),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => (),
+            _ => bail!("ambiguous lock"),
+        }
+    }
+    if files.len() != 1 {
+        eprintln!(
+            "Found {} audit inputs. Run adg init and choose a file explicitly.",
+            files.len()
+        );
+        bail!("expected one lock")
+    }
+    Ok(files.remove(0))
+}
 pub fn init(dir: &Path, json_output: bool) -> Result<u8> {
     ensure!(dir.symlink_metadata()?.is_dir(), "directory required");
     let mut items = vec![];

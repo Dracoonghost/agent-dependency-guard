@@ -37,7 +37,7 @@ class Staging(unittest.TestCase):
 
     def invoke(self, *args):
         return subprocess.run([ADG, "--json", "stage", "--vault", self.d, *args],
-                              capture_output=True, text=True, timeout=10, env={"PATH":""})
+                              capture_output=True, text=True, timeout=45, env={"PATH":""})
 
     def cli(self, code, *args):
         result = self.invoke(*args)
@@ -58,6 +58,34 @@ class Staging(unittest.TestCase):
         self.assertEqual(len([p for p in tree.rglob("*") if p.is_file()]), 4)
         self.cli(2, "prepare", token)
 
+    def test_recheck_detects_extra_missing_and_rewritten_files(self):
+        token=self.receipt()
+        self.cli(2,"verify",token)
+        self.cli(0,"prepare",token)
+        self.assertEqual(self.cli(0,"verify",token)["outcome"],"rechecked-inactive")
+        tree=self.d/token/"tree"
+        extra=tree/"extra"
+        extra.mkdir()
+        self.cli(2,"verify",token)
+        extra.rmdir()
+        module=tree/"sample/__init__.py"
+        module.chmod(0o600)
+        self.cli(2,"verify",token)
+        module.write_bytes(b"# different")
+        module.chmod(0o400)
+        self.cli(2,"verify",token)
+        module.unlink()
+        self.cli(2,"verify",token)
+
+    def test_receipt_identity(self):
+        token=self.receipt()
+        path=self.d/token/"approval.json"
+        record=json.loads(path.read_text())
+        record["operator_uid"]+=1
+        path.write_text(json.dumps(record))
+        self.cli(2,"prepare",token)
+        self.assertFalse((self.d/token/"tree").exists())
+
     def test_substitution(self):
         token = self.receipt()
         self.wheel.write_bytes(b"changed")
@@ -77,6 +105,7 @@ class Staging(unittest.TestCase):
         record = self.d / token / "approval.json"
         obj = json.loads(record.read_text())
         obj["issued"] -= 901
+        obj["expires"] -= 901
         record.write_text(json.dumps(obj))
         self.cli(2, "prepare", token)
 

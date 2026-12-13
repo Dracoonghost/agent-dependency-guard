@@ -7,7 +7,7 @@ Run these examples from the repository root after installing the CLI.
 | Command | Coverage |
 |---|---|
 | `adg` or `adg init [PATH]` | Read-only discovery and next steps. No network or project changes. |
-| `adg audit FILE` | [Advisory inventory](coverage.md) for npm, pnpm, Yarn Classic, Gradle, Maven, RubyGems, Cargo, Go, Composer and NuGet. Optional --cache and --public. |
+| `adg audit [FILE]` | [Advisory inventory](coverage.md) for npm, pnpm, Yarn Classic, Gradle, Maven, RubyGems, Cargo, Go, Composer and NuGet. Omit FILE for a single unambiguous offline input. Public queries always require a filename. |
 | `adg stage --vault DIR review` | [Experimental inactive tree](staging.md), Unix staging feature only. |
 | `adg demo` | Run three offline ownership scenarios with a fixed demonstration policy. |
 | `adg status` | Show policy fingerprint, coverage settings, cache directory status and compiled MCP support for this invocation. |
@@ -88,4 +88,4 @@ Build with --features mcp. From a trusted MCP client configuration, set the exec
 codex mcp add adg-demo -- "$(command -v adg)" --policy "$PWD/examples/demo.toml" serve --lock "$PWD/target/quickstart/review.json"
 ```
 
-The sole tool, get_policy_decision, takes an empty object and returns a JSON summary as text. Restart the process after any change or evidence expiry. The server accepts no caller-selected paths, network access, approval or install operations. Limits are 64 KiB per summary, 100 successful calls and 1 MiB of inbound session data. A local protocol test covers initialization, listing, parity and rejected calls. Generated commands are tested over stdio. A Claude Code connection was verified with temporary settings. The other clients have protocol tests only.
+The sole tool, get_policy_decision, takes an empty object and returns a JSON summary as text. Restart the process after any change or evidence expiry. The server accepts no caller-selected paths, network access, approval or install operations. Large reports set summary_only, retain the decision and input digest and return up to 25 versions and 12 findings. Use the CLI for all details. Limits are 64 KiB per summary, 100 successful calls and 1 MiB of inbound session data. A local protocol test covers initialization, listing, parity and rejected calls. Generated commands are tested over stdio. A Claude Code connection was verified with temporary settings. The other clients have protocol tests only.

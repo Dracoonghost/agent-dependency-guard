@@ -21,7 +21,7 @@ The seven non-Python ecosystems share an **advisory-only** check. It trusts the 
 
 ## Try it offline
 
-From this checkout, run `adg audit Cargo.lock`. The first run lists versions and returns UNKNOWN (exit 12) without evidence. Use `--json` to see the full list. This is also a way to review what would be sent before opting into network requests.
+Run `adg audit` in a directory with one supported lockfile. If several are present, select one explicitly, for example `adg audit Cargo.lock`. Public queries always require a filename. The first run lists versions and returns UNKNOWN (exit 12) without evidence. Use `--json` to see the full list. This is also a way to review what would be sent before opting into network requests.
 
 For a project where **every listed name and version is public**, run the following from a trusted shell. Replace Cargo.lock with the file suggested by discovery.
 

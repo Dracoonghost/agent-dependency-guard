@@ -60,6 +60,15 @@ class Workspace(unittest.TestCase):
             evidence(self.cache, f"advisories:Go:example.org/p{i}==v1.0.0", {})
         self.cli(0,"audit","go.sum","--cache",self.cache)
 
+    def test_auto_selection_offline_only(self):
+        self.cli(2,"audit")
+        (self.d/"gradle.lockfile").write_text("org.test:demo:1=compile")
+        self.assertEqual(self.cli(12,"audit")["manifest"],"gradle.lockfile")
+        self.cli(2,"audit","--public")
+        (self.d/"go.sum").write_text("example.org/module v1.0.0 h1:abc")
+        self.cli(2,"audit")
+        self.cli(12,"audit","go.sum")
+
     def test_empty(self):
         self.assertEqual(self.cli(0, "init")["commands_from_project_root"], ["adg demo"])
 

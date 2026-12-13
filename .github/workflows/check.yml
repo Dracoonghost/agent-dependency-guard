@@ -18,7 +18,7 @@ jobs:
       - run: rustup override set ${{ matrix.toolchain }}
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-features --all-targets -- -D warnings
-      - run: cargo test --locked
+      - run: cargo test --locked --all-features
       - run: cargo build --locked
       - run: python3 tests/test_cli.py
       - run: python3 tests/test_onboarding.py
@@ -53,6 +53,7 @@ jobs:
           cargo build --release --locked --features mcp
           sh packaging/bundle.sh
           sh tests/test_bundle.sh target/bundles/*.tar.gz
+          sh tests/test_preview.sh target/bundles/*.tar.gz
       - name: Keep the tested CLI preview for 14 days
         if: matrix.toolchain == 'stable' && github.event_name == 'push'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
