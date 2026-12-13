@@ -7,12 +7,17 @@ Run `adg` in a project directory. The same discovery is available as `adg init P
 | Python | uv.lock, poetry.lock, requirements.txt, pyproject.toml | [Project declarations](projects.md), optional local wheel review |
 | Python | ADG JSON lock and pure wheels | Hashes, imports, policy, selected dependencies, optional OSV evidence |
 | JavaScript and TypeScript | package-lock.json or npm-shrinkwrap.json v2/v3 | Listed registry versions including nested and dev packages. Requires npm registry URLs. Workspace links and other registries fail. |
+| pnpm | pnpm-lock.yaml v9 | Exact npm coordinates from standard block-style packages entries. No YAML evaluation, workspace reconstruction or snapshot resolution. |
+| Yarn Classic | yarn.lock v1 | Standard npm and Yarn registry entries with resolved URLs. Berry, links and aliases are unsupported. |
+| JVM including Java and Kotlin | gradle.lockfile | Maven group, artifact and version across configurations. No Gradle execution. |
+| Maven | dependency-tree.json | Nested children from an existing dependency:tree JSON export. Excludes the root project. No POM evaluation. |
+| Ruby | Gemfile.lock | Single rubygems.org GEM section and simple versions. No Git, path or platform-specific entries. |
 | Rust | Cargo.lock v3/v4 | crates.io entries. Local workspace entries without a source are excluded. Other sources fail. |
 | Go | go.sum | Unique module versions, including historical and go.mod records. This can include unused versions. |
 | PHP | composer.lock | Packages and dev packages with numeric release versions, including a leading v |
 | .NET | packages.lock.json v1/v2 | Direct, transitive and centrally pinned packages across targets. Project references are excluded. |
 
-The five non-Python ecosystems share an **advisory-only** check. It trusts the listed identities, performs no package downloads and cannot establish the active graph, package origin, hash integrity, import ownership or installation safety. Python policy and rule overrides are rejected for this check. Invalid or unsupported files return exit 2. Limit each input to 8 MiB and 5,000 unique versions.
+The seven non-Python ecosystems share an **advisory-only** check. It trusts the listed identities, performs no package downloads and cannot establish the active graph, package origin, hash integrity, import ownership or installation safety. Python policy and rule overrides are rejected for this check. Invalid or unsupported files return exit 2. Limit each input to 8 MiB and 5,000 unique versions.
 
 ## Try it offline
 
@@ -31,4 +36,4 @@ ALLOW (0) means no active advisory was reported for those queries. REVIEW (10), 
 
 ## What discovery means
 
-A framework or service label only indicates a known filename or dependency declaration. Examples include Django, React, Next.js, Angular, Laravel, Docker, Vercel, Firebase, Supabase and Amazon S3. ADG does not connect to those accounts or inspect deployed services. Projects using those frameworks can use the supported inputs above. Yarn, pnpm, Bun, Maven, Gradle, Ruby, Swift, Dart and Elixir markers currently provide discovery only. Use `adg demo` to try the Python workflow with fictional packages if no compatible file is present.
+A framework or service label only indicates a known filename or dependency declaration. Examples include Django, React, Next.js, Angular, Laravel, Docker, Vercel, Firebase, Supabase and Amazon S3. ADG does not connect to those accounts or inspect deployed services. Projects using those frameworks can use the supported inputs above. A pom.xml or Gradle build file by itself is a discovery hint. Bun, Swift, Dart and Elixir currently provide discovery only. Use `adg demo` to try the Python workflow with fictional packages if no compatible file is present.

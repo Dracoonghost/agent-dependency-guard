@@ -1,7 +1,10 @@
 #![forbid(unsafe_code)]
+#[cfg(feature = "mcp")]
+mod connect;
 mod contribute;
 mod demo;
 mod diagnostics;
+mod locks;
 #[cfg(feature = "mcp")]
 mod mcp;
 mod workspace;
@@ -111,8 +114,16 @@ enum Command {
     /// Serve one offline lock review over MCP stdio. Restart to refresh.
     #[cfg(feature = "mcp")]
     Serve {
-        #[arg(long)]
-        lock: PathBuf,
+        #[command(flatten)]
+        input: connect::Input,
+    },
+    /// Print an offline MCP configuration without changing client settings.
+    #[cfg(feature = "mcp")]
+    Connect {
+        #[arg(value_enum)]
+        client: connect::Client,
+        #[command(flatten)]
+        input: connect::Input,
     },
     /// Validate a policy without scanning.
     Policy {
@@ -265,6 +276,26 @@ fn run(args: Args) -> Result<u8> {
         }
         return Ok(2);
     }
+    #[cfg(feature = "mcp")]
+    if let Command::Connect { client, input } = args.command {
+        ensure!(
+            !args.public && args.policy.is_none() && args.rules.is_none(),
+            "offline built-in policy"
+        );
+        return connect::render(client, input, args.cache, args.json);
+    }
+    #[cfg(feature = "mcp")]
+    if let Command::Serve { ref input } = args.command
+        && let Some(path) = &input.audit
+    {
+        ensure!(
+            !args.public && !args.json && args.policy.is_none() && args.rules.is_none(),
+            "offline advisory scope"
+        );
+        let (_, mut value) = workspace::review(path, false, args.cache)?;
+        value["snapshot"] = true.into();
+        return mcp::serve_snapshot(serde_json::to_string(&value)?);
+    }
     let custom = args.policy.is_some();
     let mut p = Policy::parse(&match args.policy {
         Some(path) => text(&path)?,
@@ -293,9 +324,14 @@ fn run(args: Args) -> Result<u8> {
     }
     let mut report = Report::new(&p, SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs());
     #[cfg(feature = "mcp")]
-    if let Command::Serve { ref lock } = args.command {
+    if let Command::Serve { ref input } = args.command {
         ensure!(!args.public && !args.json, "stdio requires offline mode");
-        return mcp::serve(lock, &p, report, args.cache);
+        return mcp::serve(
+            input.lock.as_deref().context("lock")?,
+            &p,
+            report,
+            args.cache,
+        );
     }
     ensure!(
         !matches!(args.command, Command::Resolve { .. }) || !args.public,
@@ -474,7 +510,7 @@ fn run(args: Args) -> Result<u8> {
             Err(_) => report.incomplete("lock.invalid-or-unavailable", "lock"),
         },
         #[cfg(feature = "mcp")]
-        Command::Serve { .. } => unreachable!(),
+        Command::Serve { .. } | Command::Connect { .. } => unreachable!(),
         #[cfg(all(unix, feature = "staging"))]
         Command::Stage { .. } => unreachable!(),
         Command::Init { .. }

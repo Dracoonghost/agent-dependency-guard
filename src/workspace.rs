@@ -10,6 +10,11 @@ use std::{
 
 const LOCKS: &[(&str, &str)] = &[
     ("package-lock.json", "npm"),
+    ("pnpm-lock.yaml", "npm"),
+    ("yarn.lock", "npm"),
+    ("Gemfile.lock", "RubyGems"),
+    ("gradle.lockfile", "Maven"),
+    ("dependency-tree.json", "Maven"),
     ("npm-shrinkwrap.json", "npm"),
     ("Cargo.lock", "crates.io"),
     ("go.sum", "Go"),
@@ -18,13 +23,10 @@ const LOCKS: &[(&str, &str)] = &[
 ];
 const SIGNS: &[(&str, &str)] = &[
     ("package.json", "JavaScript / TypeScript"),
-    ("yarn.lock", "Yarn"),
-    ("pnpm-lock.yaml", "pnpm"),
     ("bun.lock", "Bun"),
     ("Cargo.toml", "Rust"),
     ("go.mod", "Go"),
     ("composer.json", "PHP"),
-    ("Gemfile.lock", "Ruby"),
     ("pom.xml", "Maven"),
     ("build.gradle", "Gradle"),
     ("build.gradle.kts", "Kotlin / Gradle"),
@@ -157,11 +159,24 @@ fn field<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
 fn parse(file: &str, bytes: &[u8]) -> Result<Pins> {
     let mut pins = Pins::new();
     let mut push = |name: &str, version: &str| -> Result<()> {
+        let maven = matches!(file, "gradle.lockfile" | "dependency-tree.json");
+        let valid_part = |part: &str| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        };
         ensure!(
             (1..=214).contains(&name.len())
+                && (if maven {
+                    name.split_once(':')
+                        .is_some_and(|(g, a)| valid_part(g) && valid_part(a))
+                } else {
+                    !name.contains(':')
+                })
                 && name
                     .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"@._-/".contains(&b))
+                    .all(|b| b.is_ascii_alphanumeric() || b"@._-/:".contains(&b))
                 && version.len() <= 128
                 && version
                     .trim_start_matches('v')
@@ -176,6 +191,11 @@ fn parse(file: &str, bytes: &[u8]) -> Result<Pins> {
         Ok(())
     };
     match file {
+        "gradle.lockfile"
+        | "dependency-tree.json"
+        | "pnpm-lock.yaml"
+        | "yarn.lock"
+        | "Gemfile.lock" => crate::locks::parse(file, bytes, push)?,
         "Cargo.lock" => {
             let data: toml::Value = toml::from_str(std::str::from_utf8(bytes)?)?;
             ensure!(
@@ -271,14 +291,15 @@ fn parse(file: &str, bytes: &[u8]) -> Result<Pins> {
     Ok(pins)
 }
 
-pub fn audit(path: &Path, public: bool, cache: Option<PathBuf>, json_output: bool) -> Result<u8> {
+pub fn review(path: &Path, public: bool, cache: Option<PathBuf>) -> Result<(Report, Value)> {
     let file = path.file_name().and_then(|s| s.to_str()).context("lock")?;
     let eco = LOCKS
         .iter()
         .find(|(f, _)| *f == file)
         .context("unsupported file")?
         .1;
-    let pins = parse(file, &bounded(path, 8 * 1024 * 1024)?)?;
+    let data = bounded(path, 8 * 1024 * 1024)?;
+    let pins = parse(file, &data)?;
     let policy = Policy::parse(adg::DEFAULT_POLICY)?;
     let mut report = Report::new(
         &policy,
@@ -299,20 +320,28 @@ pub fn audit(path: &Path, public: bool, cache: Option<PathBuf>, json_output: boo
             sources.lookup(eco, name, version, &policy, &mut report)
         }
     }
+    let value = json!({"schema_version":1,"scope":report.scope,"ecosystem":eco,"manifest":file,"input_sha256":adg::digest(&data),"evaluated_at":report.evaluated_at,"versions":pins,"checks":report.checks,"findings":report.findings,"decision":report.decision,"install_authorized":false});
+    Ok((report, value))
+}
+pub fn audit(path: &Path, public: bool, cache: Option<PathBuf>, json_output: bool) -> Result<u8> {
+    let (report, value) = review(path, public, cache)?;
     if json_output {
-        println!(
-            "{}",
-            json!({"schema_version":1,"scope":report.scope,"ecosystem":eco,"manifest":file,"versions":pins,"checks":report.checks,"findings":report.findings,"decision":report.decision,"install_authorized":false})
-        );
+        println!("{value}");
     } else {
+        let pins = value["versions"].as_array().context("versions")?;
+        let eco = value["ecosystem"].as_str().context("ecosystem")?;
         println!(
             "{:?} · {} {} versions · advisory evidence only",
             report.decision,
             pins.len(),
             eco
         );
-        for (n, v) in pins.iter().take(30) {
-            println!("  {n}  {v}")
+        for pin in pins.iter().take(30) {
+            println!(
+                "  {}  {}",
+                pin[0].as_str().context("name")?,
+                pin[1].as_str().context("version")?
+            )
         }
         if pins.len() > 30 {
             println!("Use --json for the complete inventory.")

@@ -63,6 +63,9 @@ pub fn serve(
     "input_sha256":report.graph.as_ref().map(|g| &g.input_sha256),
     "checks":report.checks,"findings":report.findings
     }))?;
+    serve_snapshot(summary)
+}
+pub fn serve_snapshot(summary: String) -> Result<u8> {
     ensure!(summary.len() <= 65536, "response size");
     let handler = Snapshot {
         tool_router: Snapshot::tool_router(),

@@ -25,3 +25,9 @@ Review requires a complete graph and an ALLOW result. The staging digest binds t
 Only simple Python module paths and METADATA, WHEEL and RECORD are accepted. Startup hooks, relocation, native code, data files and extra metadata are excluded. The Rust reader checks the bytes again before writing to a temporary directory. A separate pass rehashes each file from disk, checks for missing or unexpected files and rechecks the plan before renaming the directory to `$VAULT/$RECEIPT/tree`. No pip, Python, package scripts or network requests run during staging.
 
 Each receipt directory retains approval.json, a consumed marker and a verification record or failure marker. A verification record alone does not indicate that the final rename succeeded. A crash can leave temporary files. Inspect the directory and remove it manually when no longer needed. No automatic cleanup, signing, rollback or tamper-resistant log is provided.
+
+## Linux isolation experiment
+
+The push workflow runs tests/isolated_linux.py on a disposable Linux runner with synthetic input only. An operator account prepares an inert tree in a separate network namespace. Python's ZIP reader independently compares every expected hash. A different unprivileged UID receives read-only access to a copy and write access to a throwaway project. A fixed probe checks file permissions, module discovery and the absence of external network interfaces. Only system utilities run with elevated privileges to set up the test.
+
+This experiment does not provide an agent launcher, a general host sandbox, a separate human approver, protection against root or protection from executable files in the writable project. Do not run it on a workstation or use it as proof of production enforcement.

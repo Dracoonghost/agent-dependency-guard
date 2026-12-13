@@ -1,6 +1,6 @@
 # Agent Dependency Guard
 
-**See which Python packages supply your imports before you install them.** ADG inspects wheels and dependency graphs locally, without running package code. Use it from a terminal, in CI, or through a read-only MCP tool for coding agents.
+**Check dependencies before your coding agent uses them.** ADG shows which Python wheels supply an import and checks locked versions across JavaScript, TypeScript, Java, Kotlin, Ruby, Rust, Go, PHP and .NET. Start offline, with no account or API key.
 
 [Quickstart](#quickstart) · [Stack coverage](docs/coverage.md) · [CLI reference](docs/cli.md) · [MCP setup](docs/cli.md#read-only-mcp) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -8,13 +8,15 @@
 
 In this example, the app never asks for a second SDK. A dependency brings in a file under a reserved import name. ADG spots the conflict from the wheel contents, even when no advisory is available and the expected owner is absent.
 
-> **Scanner preview · 0.2.0-alpha.2**
+> **Scanner preview · 0.2.0-alpha.3**
 >
 > A block is a finding and a nonzero exit code. ADG does not intercept pip, approve an installation or prevent another process from installing software.
 
 ## Quickstart
 
-From the checkout containing this README, use [Rust and Cargo](https://rustup.rs/) 1.94 or newer. The first build downloads crates unless already cached.
+**Without Rust** · Download a matching CLI preview from a successful [Check run](https://github.com/Dracoonghost/agent-dependency-guard/actions/workflows/check.yml) for this branch. [Verify and extract the archive](docs/install.md), then run `sh install.sh` in the extracted directory. Preview artifacts expire after 14 days and GitHub may require sign-in to download them.
+
+**From source** · From the checkout containing this README, use [Rust and Cargo](https://rustup.rs/) 1.94 or newer. The first build downloads crates unless already cached.
 
 ```sh
 cargo install --path . --locked --features mcp
@@ -26,8 +28,10 @@ Run **`adg` in your project** to see which files it recognizes and what to run n
 | If you have | Start with | Result |
 |---|---|---|
 | A Python project | `adg scan .` | Dependency declarations and coverage gaps |
-| npm, Rust, Go, PHP or .NET | `adg audit Cargo.lock` using your own lock filename | Version inventory and any available advisory evidence |
+| npm, pnpm, Yarn Classic, Gradle, Maven, Ruby, Rust, Go, PHP or .NET | `adg audit Cargo.lock` using your own lock filename | Version inventory and any available advisory evidence |
 | An unfamiliar repository | `adg init` | Suggested commands and framework hints |
+
+**Use an agent?** Run `adg connect codex --audit Cargo.lock` to print offline settings for this checkout. Substitute `claude`, `cursor` or `gemini` and the file from your own project. [Agent setup](docs/cli.md#read-only-mcp) leaves your settings untouched.
 
 **UNKNOWN on the first audit is expected** without advisory evidence. [Check supported files and how to use OSV](docs/coverage.md) before sharing any package names. Framework and service hints are informational.
 

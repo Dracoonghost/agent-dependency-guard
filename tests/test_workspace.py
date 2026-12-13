@@ -65,6 +65,11 @@ class Workspace(unittest.TestCase):
 
     def test_formats(self):
         for file, eco, name, version, raw in [
+            ("gradle.lockfile","Maven","org.sample:app","2.1","# generated\norg.sample:app:2.1=runtimeClasspath\nempty="),
+            ("dependency-tree.json","Maven","org.sample:app","2.1",'{"children":[{"groupId":"org.sample","artifactId":"app","version":"2.1","children":[]}]}'),
+            ("Gemfile.lock","RubyGems","rack","3.0.1","GEM\n  remote: https://rubygems.org/\n  specs:\n    rack (3.0.1)\n\nPLATFORMS\n  ruby\n"),
+            ("pnpm-lock.yaml","npm","@test/pkg","1.2.3","lockfileVersion: '9.0'\npackages:\n  '@test/pkg@1.2.3':\n    resolution: {integrity: sha512-abc}\nsnapshots:\n  '@test/pkg@1.2.3': {}"),
+            ("yarn.lock","npm","@test/a","1.2.3",'# yarn lockfile v1\n\n"@test/a@^1.0.0", "@test/a@^1.2.0":\n  version "1.2.3"\n  resolved "https://registry.yarnpkg.com/@test/a/-/a-1.2.3.tgz"'),
             ("Cargo.lock", "crates.io", "a", "1.0.0", 'version=4\n[[package]]\nname="a"\nversion="1.0.0"\nsource="registry+https://github.com/rust-lang/crates.io-index"'),
             ("package-lock.json", "npm", "@demo/a", "1.0.0", '{"lockfileVersion":3,"packages":{"":{},"node_modules/z/node_modules/@demo/a":{"version":"1.0.0","resolved":"https://registry.npmjs.org/@demo/a/-/a-1.0.0.tgz"}}}'),
             ("go.sum", "Go", "example.org/a", "v1.0.0", "example.org/a v1.0.0 h1:abc\nexample.org/a v1.0.0/go.mod h1:def"),
@@ -82,6 +87,19 @@ class Workspace(unittest.TestCase):
                 self.cli(0, "audit", file, "--cache", self.cache)
                 evidence(self.cache, key, {"vulns":[{"id":"MAL-TEST","modified":"2026-01-01"}]})
                 self.cli(11, "audit", file, "--cache", self.cache)
+
+    def test_unresolved_inputs(self):
+        for file, raw in [
+            ("gradle.lockfile","a:b:1.0=compile\nc:d:latest=runtime"),
+            ("dependency-tree.json",'{"children":[{"groupId":"org.example","artifactId":"a","version":"1","children":[{}]}]}'),
+            ("Gemfile.lock","GEM\n  remote: https://rubygems.org/\n  specs:\n    test (1.0)\nPATH\n  remote: ."),
+            ("yarn.lock",'# yarn lockfile v1\na@1:\n  version "1"\n  resolved "file:other"'),
+            ("pnpm-lock.yaml","lockfileVersion: '9.0'\npackages:\n  test@1.0: {}\n  other@file:../local: {}"),
+            ("pnpm-lock.yaml","lockfileVersion: '6.0'\npackages:\n  test@1.0: {}"),
+        ]:
+            with self.subTest(file=file):
+                (self.d / file).write_text(raw)
+                self.cli(2, "audit",file)
 
     def test_unsupported(self):
         for name, raw in [("package-lock.json",'{"lockfileVersion":2,"packages":{"node_modules/a":{"version":"1","link":true}}}'),

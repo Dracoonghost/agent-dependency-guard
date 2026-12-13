@@ -5,6 +5,9 @@ on:
     paths:
       - ".github/workflows/registry.yml"
       - "tests/live_registry.py"
+      - "tests/live_ecosystems.py"
+      - "src/locks.rs"
+      - "src/workspace.rs"
       - "src/sources.rs"
       - "src/project.rs"
       - "src/resolve.rs"
@@ -22,6 +25,7 @@ jobs:
           persist-credentials: false
       - run: cargo build --locked
       - run: python3 tests/live_registry.py
+      - run: python3 tests/live_ecosystems.py
 
       - name: Fetch the pinned pip tool without installing it
         run: |

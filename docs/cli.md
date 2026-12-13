@@ -7,7 +7,7 @@ Run these examples from the repository root after installing the CLI.
 | Command | Coverage |
 |---|---|
 | `adg` or `adg init [PATH]` | Read-only discovery and next steps. No network or project changes. |
-| `adg audit FILE` | [Advisory inventory](coverage.md) for npm, Cargo, Go, Composer and NuGet. Optional --cache and --public. |
+| `adg audit FILE` | [Advisory inventory](coverage.md) for npm, pnpm, Yarn Classic, Gradle, Maven, RubyGems, Cargo, Go, Composer and NuGet. Optional --cache and --public. |
 | `adg stage --vault DIR review` | [Experimental inactive tree](staging.md), Unix staging feature only. |
 | `adg demo` | Run three offline ownership scenarios with a fixed demonstration policy. |
 | `adg status` | Show policy fingerprint, coverage settings, cache directory status and compiled MCP support for this invocation. |
@@ -60,10 +60,32 @@ Policy keys are schema_version, require_advisories, max_age_seconds, shared, own
 
 ## Read-only MCP
 
+The prebuilt CLI includes MCP. Run one of these commands in a trusted project with a supported lock file. Use the name suggested by adg init.
+
+```sh
+adg connect codex --audit Cargo.lock
+adg connect claude --audit package-lock.json
+adg connect cursor --audit pnpm-lock.yaml
+adg connect gemini --audit gradle.lockfile
+```
+
+For Python, use `--lock review.json` instead of `--audit FILE`. To include locally cached evidence, add `--cache DIR`. These commands write only to stdout. Merge just the adg entry into trusted settings and restart the client. Remove that entry to disconnect. Avoid committing local paths.
+
+| Client | Settings |
+|---|---|
+| Codex | [config.toml](https://developers.openai.com/codex/mcp/) under mcp_servers.adg |
+| Claude Code | [.mcp.json](https://code.claude.com/docs/en/mcp) under mcpServers |
+| Cursor | [mcp.json](https://cursor.com/docs/context/mcp) under mcpServers |
+| Gemini CLI | [settings.json](https://geminicli.com/docs/tools/mcp-server/) under mcpServers |
+
+The client launches the absolute executable with a fixed input and offline mode. Ask the agent to call get_policy_decision and explain missing evidence. The client can send returned metadata and package names to its model provider. Check your organization’s data policy first.
+
+### Custom Python policy
+
 Build with --features mcp. From a trusted MCP client configuration, set the executable to the absolute path of the built adg and pass separate arguments for --policy, the trusted policy path, serve, --lock and the fixed lock path. To try it with Codex, run `mkdir -p target && python3 examples/fixtures.py target/quickstart` once in a fresh checkout. The following command registers a local server in your client. Use only a trusted binary and paths you control.
 
 ```sh
 codex mcp add adg-demo -- "$(command -v adg)" --policy "$PWD/examples/demo.toml" serve --lock "$PWD/target/quickstart/review.json"
 ```
 
-The sole tool, get_policy_decision, takes an empty object and returns a JSON summary as text. Restart the process after any change or evidence expiry. The server accepts no caller-selected paths, network access, approval or install operations. Limits are 64 KiB per summary, 100 successful calls and 1 MiB of inbound session data. A local protocol test covers initialization, listing, parity and rejected calls. No Codex settings were changed or real client session verified.
+The sole tool, get_policy_decision, takes an empty object and returns a JSON summary as text. Restart the process after any change or evidence expiry. The server accepts no caller-selected paths, network access, approval or install operations. Limits are 64 KiB per summary, 100 successful calls and 1 MiB of inbound session data. A local protocol test covers initialization, listing, parity and rejected calls. Generated commands are tested over stdio. A Claude Code connection was verified with temporary settings. The other clients have protocol tests only.
