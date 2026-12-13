@@ -32,3 +32,13 @@ if __name__ == "__main__":
         replay = check(directory, "--offline")
         for field in ("wheels", "checks", "findings", "decision"):
             assert live[field] == replay[field], field
+
+        # Validate the project adapter against the same live evidence without
+        # disclosing any local project inputs or making another network request.
+        Path(directory, "requirements.txt").write_text(f"{PIN} --hash=sha256:{DIGEST}\n")
+        review = subprocess.run([ADG, "--json", "--offline", "--cache", directory, "scan", "."],
+                                cwd=directory, capture_output=True, text=True, timeout=15)
+        project = json.loads(review.stdout)
+        assert project["decision"] == live["decision"]
+        assert project["wheels"] == live["wheels"]
+        assert project["project"]["packages"]["six"]["hashes"] == [DIGEST]

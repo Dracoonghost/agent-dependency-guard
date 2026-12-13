@@ -13,13 +13,16 @@ Run these examples from the repository root after installing the CLI.
 | `adg contribute validate PATH... [--wheel FILE]` | Test candidates together. Optionally match one against a local wheel. |
 | `adg inspect FILE.whl ...` | Inspect supplied wheels together, check inventory and ownership, and compute SHA-256. No dependency resolution. |
 | `adg plan LOCK.json` | Verify the supplied local hashes, check supplied versions against numeric dependency constraints and review the graph. Outputs a review digest, never an executable plan. |
+| `adg scan .` | Discover one supported project manifest. Use --wheelhouse for local wheel bytes. |
+| `adg diff` | Compare against Git HEAD. Pass --before OLD NEW to compare two paths offline. |
+| `adg resolve SPEC` | Experimental offline dry run using a pinned tool and pre-inspected wheels. See [project review](projects.md). |
 | `adg scan demo==1.0` | Use cached PyPI Simple metadata, wheel and OSV records for exact pins. Requires populated --cache or explicit --public. |
 | `adg scan --requirements FILE` | Read one numeric exact pin per line, ignoring empty lines and whole-line comments. |
 | `adg scan --project DIR` | Read only static project.dependencies from pyproject.toml. Optional, build and dependency groups are excluded. |
 | `adg policy validate --policy FILE` | Check v1 TOML. No implicit project policy discovery. |
 | `adg serve --lock LOCK.json` | Optional MCP feature. Offline, immutable startup snapshot over stdio. |
 
-Use --json for machine-readable scan reports, --offline to explicitly forbid the network and --policy with a trusted file. The CLI does not run a shell, import wheels, install packages or invoke Python.
+Use --json for machine-readable scan reports, --offline to explicitly forbid the network and --policy with a trusted file. Static scans do not invoke Python. Only resolve runs an explicitly chosen Python interpreter and pinned pip wheel. No command installs packages.
 
 ### Public lookups
 
@@ -30,7 +33,7 @@ adg --public --cache "$HOME/.adg-cache" scan 'requests==2.32.4' --json
 adg --offline --cache "$HOME/.adg-cache" scan 'requests==2.32.4' --json
 ```
 
-This is an example query, not a recommendation or claim about the package. Live HTTP remains unverified in this preview. The offline suite exercises the adapters with synthetic cached responses. OSV records with MAL identifiers or aliases and numeric scores of at least 9 block. Other active advisories, including unscored CVSS vectors, require review. This preview does not calculate vector scores, guarantee MAL feed completeness or verify attestations. OSV queries follow up to eight pages. Missing, repeated or invalid continuation data yields UNKNOWN unless a stronger block applies. OSV cache lifetime is set by policy up to 24 hours, PyPI index lifetime is one hour. Cache hits recheck the recorded digest.
+This is an example query, not a recommendation or claim about the package. CI exercises live HTTP for a single fixed public wheel and verifies its offline replay. The offline suite exercises the adapters with synthetic cached responses. OSV records with MAL identifiers or aliases and numeric scores of at least 9 block. Other active advisories, including unscored CVSS vectors, require review. This preview does not calculate vector scores, guarantee MAL feed completeness or verify attestations. OSV queries follow up to eight pages. Missing, repeated or invalid continuation data yields UNKNOWN unless a stronger block applies. OSV cache lifetime is set by policy up to 24 hours, PyPI index lifetime is one hour. Cache hits recheck the recorded digest.
 
 ### Exit codes and JSON
 

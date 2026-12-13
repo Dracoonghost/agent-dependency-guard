@@ -62,9 +62,29 @@ enum Command {
         #[arg(required = true)]
         wheels: Vec<PathBuf>,
     },
-    /// Review exact public distribution==version pins, or cached copies.
+    /// Resolve a numeric requirement against a local wheel directory, without installing.
+    Resolve {
+        requirement: String,
+        #[arg(long)]
+        wheelhouse: PathBuf,
+        #[arg(long)]
+        python: PathBuf,
+        #[arg(long)]
+        pip_wheel: PathBuf,
+    },
+    /// Compare two manifests or the working tree against Git HEAD.
+    Diff {
+        #[arg(long)]
+        before: Option<PathBuf>,
+        #[arg(default_value = ".")]
+        path: PathBuf,
+    },
+    /// Inspect a Python project, a supported manifest, or exact package pins.
     Scan {
         pins: Vec<String>,
+        /// Read local pure wheels for an explicitly selected project.
+        #[arg(long)]
+        wheelhouse: Option<PathBuf>,
         #[arg(long)]
         requirements: Option<PathBuf>,
         #[arg(long)]
@@ -94,6 +114,12 @@ enum PolicyAction {
 }
 fn text(path: &std::path::Path) -> Result<String> {
     Ok(String::from_utf8(bounded(path, 256 * 1024)?)?)
+}
+fn is_project_input(pins: &[String]) -> bool {
+    let [value] = pins else { return false };
+    let path = std::path::Path::new(value);
+    !value.contains("==")
+        && (path.is_dir() || adg::project::FILES.iter().any(|name| path.ends_with(name)))
 }
 fn run(args: Args) -> Result<u8> {
     if let Command::Rules {
@@ -144,6 +170,30 @@ fn run(args: Args) -> Result<u8> {
         }
         return demo::run(args.json);
     }
+    if let Command::Diff {
+        ref before,
+        ref path,
+    } = args.command
+    {
+        ensure!(
+            !args.public && args.policy.is_none() && args.cache.is_none() && args.rules.is_none(),
+            "diff is offline"
+        );
+        if let Ok(code) = adg::project::diff(before.as_deref(), path, args.json) {
+            return Ok(code);
+        }
+        if args.json {
+            println!(
+                "{}",
+                serde_json::json!({"schema_version":1,"scope":"declaration-diff","error":"unsupported or unavailable inputs","install_authorized":false})
+            );
+        } else {
+            eprintln!(
+                "Cannot compare these manifests. Use adg diff --before OLD NEW with supported files or directories."
+            );
+        }
+        return Ok(2);
+    }
     let custom = args.policy.is_some();
     let mut p = Policy::parse(&match args.policy {
         Some(path) => text(&path)?,
@@ -176,10 +226,41 @@ fn run(args: Args) -> Result<u8> {
         ensure!(!args.public && !args.json, "stdio requires offline mode");
         return mcp::serve(lock, &p, report, args.cache);
     }
+    ensure!(
+        !matches!(args.command, Command::Resolve { .. }) || !args.public,
+        "local resolution only"
+    );
     let mut artifacts = Vec::new();
     let lookup = args.public || args.cache.is_some();
     let sources = Sources::new(args.public, args.cache)?;
     match args.command {
+        Command::Resolve {
+            requirement,
+            wheelhouse,
+            python,
+            pip_wheel,
+        } => {
+            report.scope = "local-resolution-only";
+            match adg::resolve::review(&requirement, &wheelhouse, &python, &pip_wheel, &mut report) {
+                Ok(wheels) => {
+                    if lookup {
+                        for w in &wheels {
+                            if !p.deny.contains(&w.name) {
+                                sources.advisory(&w.name, &w.version, &p, &mut report);
+                            }
+                        }
+                    }
+                    artifacts = wheels;
+                }
+                Err(_) => report.finding(
+                    Decision::Unknown,
+                    "resolver.incomplete",
+                    "local wheelhouse",
+                    "Could not verify an offline resolution",
+                    "Check the trusted Python path, pinned pip wheel, supported requirements and complete local wheel set.",
+                ),
+            }
+        }
         Command::Inspect { wheels } => {
             ensure!(wheels.len() <= 100, "too many files");
             let mut size = 0u64;
@@ -206,7 +287,38 @@ fn run(args: Args) -> Result<u8> {
             }
         }
         Command::Scan {
+            ref pins,
+            requirements: None,
+            project: None,
+            ref wheelhouse,
+        } if is_project_input(pins) => {
+            match adg::project::scan(
+                std::path::Path::new(&pins[0]),
+                wheelhouse.as_deref(),
+                &sources,
+                lookup,
+                &p,
+                &mut report,
+            ) {
+                Ok(w) => artifacts = w,
+                Err(_) => report.finding(
+                    Decision::Unknown,
+                    "project.unsupported",
+                    "project",
+                    "Ambiguous, unsupported or invalid manifest or wheelhouse",
+                    "Select one supported uv.lock, poetry.lock, requirements.txt or pyproject.toml explicitly.",
+                ),
+            }
+        }
+        Command::Scan {
+            wheelhouse: Some(_),
+            ..
+        } => {
+            anyhow::bail!("use --wheelhouse with a project path")
+        }
+        Command::Scan {
             mut pins,
+            wheelhouse: None,
             requirements,
             project,
         } => {
@@ -292,7 +404,8 @@ fn run(args: Args) -> Result<u8> {
         },
         #[cfg(feature = "mcp")]
         Command::Serve { .. } => unreachable!(),
-        Command::Rules { .. }
+        Command::Diff { .. }
+        | Command::Rules { .. }
         | Command::Policy { .. }
         | Command::Demo
         | Command::Status
@@ -308,6 +421,15 @@ fn run(args: Args) -> Result<u8> {
             format!("{:?}", report.decision).to_uppercase(),
             report.wheels.len()
         );
+        if let Some(inv) = &report.project {
+            println!("  {} · {} declarations", inv.manifest, inv.packages.len());
+            for (n, item) in inv.packages.iter().take(30) {
+                println!("    {n}{}", item.requirement);
+            }
+            if inv.packages.len() > 30 {
+                println!("    Remaining declarations are available with --json.");
+            }
+        }
         if let Some(graph) = &report.graph {
             println!("  Review input sha256:{}", graph.input_sha256);
             for (parent, children) in &graph.edges {

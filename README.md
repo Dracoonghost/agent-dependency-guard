@@ -8,7 +8,7 @@
 
 In this example, the app never asks for a second SDK. A dependency brings in a file under a reserved import name. ADG spots the conflict from the wheel contents, even when no advisory is available and the expected owner is absent.
 
-> **Scanner preview · 0.1.0-alpha.4**
+> **Scanner preview · 0.2.0-alpha.1**
 >
 > A block is a finding and a nonzero exit code. ADG does not intercept pip, approve an installation or prevent another process from installing software.
 
@@ -32,6 +32,18 @@ The demo uses five fictional wheels and a temporary directory. It needs no Pytho
 | Unexpected provider | **BLOCK** | A transitive dependency adds a file under the protected name. |
 | Shared namespace | **ALLOW** | Two packages contribute separate modules to an explicitly shared namespace. |
 
+## Review your project
+
+```sh
+adg scan .
+adg diff
+adg scan . --wheelhouse ./wheels --json
+```
+
+Discover a supported uv.lock, poetry.lock, requirements.txt or pyproject.toml. Compare declarations and pure-wheel hashes against Git HEAD or use `adg diff --before ./old ./new`. Unpinned dependencies, missing wheels and unavailable mandatory advisory data return UNKNOWN unless blocked. The inventory covers one selected manifest.
+
+See [project review and offline resolution](docs/projects.md) for supported formats, limits and the experimental `adg resolve` command. The resolver uses an explicitly supplied, hash-pinned pip tool and pre-inspected local wheels.
+
 ## Review a dependency
 
 ### Inspect local files
@@ -51,7 +63,7 @@ adg --public --cache "$HOME/.adg-cache" scan 'requests==2.32.4'
 adg --offline --cache "$HOME/.adg-cache" scan 'requests==2.32.4'
 ```
 
-This is an example pin, not a version recommendation. Public mode sends names and versions to OSV and uses PyPI for artifact lookups. **Keep private dependencies offline.** No telemetry or ADG account is required. Live responses still need independent validation for this preview.
+This is an example pin, not a version recommendation. Public mode sends names and versions to OSV and uses PyPI for artifact lookups. **Keep private dependencies offline.** No telemetry or ADG account is required. The [registry smoke test](.github/workflows/registry.yml) checks one fixed public package and its offline replay. It does not establish complete advisory coverage.
 
 ### Trace the dependency graph
 
@@ -59,7 +71,7 @@ This is an example pin, not a version recommendation. Public mode sends names an
 adg plan review.json --json
 ```
 
-Use an [ADG lock](docs/targets.md) with exact local wheel hashes. ADG checks the selected versions, active extras and supported Python and platform markers. The report identifies the parent dependency and any missing or incompatible wheel. ADG does not resolve versions or perform the install.
+Use an [ADG lock](docs/targets.md) with exact local wheel hashes. ADG checks the selected versions, active extras and supported Python and platform markers. The report identifies the parent dependency and any missing or incompatible wheel. The plan command does not choose versions or perform an installation.
 
 ## Understand the result
 

@@ -24,6 +24,8 @@ jobs:
       - run: python3 tests/test_onboarding.py
       - run: python3 tests/test_review.py
       - run: python3 tests/test_targets.py
+      - run: python3 tests/test_projects.py
+      - run: python3 tests/test_resolver.py
       - run: target/debug/adg doctor
       - name: Validate review rule packs
         run: |

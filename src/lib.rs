@@ -3,7 +3,9 @@
 mod archive;
 pub mod lock;
 mod markers;
+pub mod project;
 mod requirements;
+pub mod resolve;
 pub mod rules;
 pub mod sources;
 pub mod wheel;
@@ -148,6 +150,8 @@ pub struct Report {
     pub findings: Vec<Finding>,
     pub wheels: Vec<Wheel>,
     pub checks: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<project::Inventory>,
     pub graph: Option<lock::Graph>,
     pub install_authorized: bool,
 }
@@ -188,6 +192,7 @@ impl Report {
                 ("publisher-provenance".into(), "not-checked".into()),
                 ("static-malware-analysis".into(), "not-checked".into()),
             ]),
+            project: None,
             graph: None,
             install_authorized: false,
         }
