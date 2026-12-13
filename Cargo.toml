@@ -1,6 +1,6 @@
 [package]
 name = "agent-dependency-guard"
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.2"
 edition = "2024"
 rust-version = "1.94"
 license = "Apache-2.0"
@@ -29,6 +29,7 @@ reqwest = {version="0.12",default-features=false,features=["blocking","rustls-tl
 
 [features]
 default = []
+staging = []
 mcp = ["dep:rmcp", "dep:tokio"]
 
 [dependencies.rmcp]

@@ -25,6 +25,7 @@ jobs:
       - run: python3 tests/test_review.py
       - run: python3 tests/test_targets.py
       - run: python3 tests/test_projects.py
+      - run: python3 tests/test_workspace.py
       - run: python3 tests/test_resolver.py
       - run: target/debug/adg doctor
       - name: Validate review rule packs
@@ -39,5 +40,6 @@ jobs:
             target/debug/adg contribute validate registry/pypi
           fi
         shell: bash
-      - run: cargo build --locked --features mcp
+      - run: cargo build --locked --all-features
+      - run: python3 tests/test_staging.py
       - run: python3 tests/test_mcp.py

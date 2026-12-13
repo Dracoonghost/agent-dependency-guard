@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-alpha.2 · Local preview
+
+- Run adg without arguments for offline project discovery and suggested commands.
+- List versions and optionally query OSV for npm, Cargo, Go, Composer and NuGet inputs.
+- Add an opt-in Unix staging experiment for verified, inactive Python files with short-lived, single-use receipts.
+
 ## 0.2.0-alpha.1 · Project review preview
 
 - Discover supported Python project inputs with adg scan . and compare declarations or locked wheel hashes with adg diff.

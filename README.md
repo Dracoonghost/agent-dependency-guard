@@ -2,27 +2,34 @@
 
 **See which Python packages supply your imports before you install them.** ADG inspects wheels and dependency graphs locally, without running package code. Use it from a terminal, in CI, or through a read-only MCP tool for coding agents.
 
-[Quickstart](#quickstart) · [CLI reference](docs/cli.md) · [MCP setup](docs/cli.md#read-only-mcp) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md)
+[Quickstart](#quickstart) · [Stack coverage](docs/coverage.md) · [CLI reference](docs/cli.md) · [MCP setup](docs/cli.md#read-only-mcp) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ![Sample dependency graph. ADG blocks demo-helper because only demo-sdk is allowed to supply files under demo_sdk.](docs/assets/ownership.svg)
 
 In this example, the app never asks for a second SDK. A dependency brings in a file under a reserved import name. ADG spots the conflict from the wheel contents, even when no advisory is available and the expected owner is absent.
 
-> **Scanner preview · 0.2.0-alpha.1**
+> **Scanner preview · 0.2.0-alpha.2**
 >
 > A block is a finding and a nonzero exit code. ADG does not intercept pip, approve an installation or prevent another process from installing software.
 
 ## Quickstart
 
-Install from the repository with [Rust and Cargo](https://rustup.rs/) 1.94 or newer. This builds the CLI with MCP support. The initial build downloads Rust crates unless they are already cached.
+From the checkout containing this README, use [Rust and Cargo](https://rustup.rs/) 1.94 or newer. The first build downloads crates unless already cached.
 
 ```sh
-cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --locked --features mcp agent-dependency-guard
-adg demo
-adg doctor
+cargo install --path . --locked --features mcp
+adg
 ```
 
-Already cloned the repository? Run `cargo install --path . --locked --features mcp` instead.
+Run **`adg` in your project** to see which files it recognizes and what to run next. It makes no changes or network requests. Run `adg demo` for a guided example or `adg doctor` to check your setup.
+
+| If you have | Start with | Result |
+|---|---|---|
+| A Python project | `adg scan .` | Dependency declarations and coverage gaps |
+| npm, Rust, Go, PHP or .NET | `adg audit Cargo.lock` using your own lock filename | Version inventory and any available advisory evidence |
+| An unfamiliar repository | `adg init` | Suggested commands and framework hints |
+
+**UNKNOWN on the first audit is expected** without advisory evidence. [Check supported files and how to use OSV](docs/coverage.md) before sharing any package names. Framework and service hints are informational.
 
 The demo uses five fictional wheels and a temporary directory. It needs no Python installation, account, API key or internet connection. It exits successfully when all three expected outcomes match.
 

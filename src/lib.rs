@@ -8,6 +8,8 @@ mod requirements;
 pub mod resolve;
 pub mod rules;
 pub mod sources;
+#[cfg(all(unix, feature = "staging"))]
+pub mod staging;
 pub mod wheel;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};

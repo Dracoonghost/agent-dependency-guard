@@ -4,6 +4,7 @@ mod demo;
 mod diagnostics;
 #[cfg(feature = "mcp")]
 mod mcp;
+mod workspace;
 use adg::{Decision, Policy, Report, bounded, lock::pin, sources::Sources};
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
@@ -16,7 +17,7 @@ use std::{
 #[derive(Parser)]
 #[command(
     version,
-    about = "Review Python wheel inventories. Never installs packages."
+    about = "Discover projects, audit locked versions and review Python wheels offline by default."
 )]
 struct Args {
     #[command(subcommand)]
@@ -41,6 +42,21 @@ struct Args {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Experimental offline preparation of a separate, inactive Python tree.
+    #[cfg(all(unix, feature = "staging"))]
+    Stage {
+        #[arg(long)]
+        vault: PathBuf,
+        #[command(subcommand)]
+        action: StageAction,
+    },
+    /// Detect project files offline and suggest commands without changing anything.
+    Init {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+    },
+    /// List locked versions. Query OSV only with explicit --public.
+    Audit { path: PathBuf },
     /// Check a rule pack and its fixtures without activating it.
     Rules {
         #[command(subcommand)]
@@ -105,6 +121,13 @@ enum Command {
     },
 }
 #[derive(Subcommand)]
+#[cfg(all(unix, feature = "staging"))]
+enum StageAction {
+    Review,
+    Approve { digest: String },
+    Prepare { receipt: String },
+}
+#[derive(Subcommand)]
 enum RuleAction {
     Validate { file: PathBuf },
 }
@@ -122,6 +145,54 @@ fn is_project_input(pins: &[String]) -> bool {
         && (path.is_dir() || adg::project::FILES.iter().any(|name| path.ends_with(name)))
 }
 fn run(args: Args) -> Result<u8> {
+    #[cfg(all(unix, feature = "staging"))]
+    if let Command::Stage { vault, action } = args.command {
+        ensure!(
+            !args.public && args.cache.is_none() && args.policy.is_none() && args.rules.is_none(),
+            "isolated staging"
+        );
+        let result = match action {
+            StageAction::Review => adg::staging::review(&vault),
+            StageAction::Approve { digest } => adg::staging::approve(&vault, &digest),
+            StageAction::Prepare { receipt } => adg::staging::prepare(&vault, &receipt),
+        };
+        match result {
+            Ok(value) => {
+                println!("{}", serde_json::to_string_pretty(&value)?);
+                return Ok(0);
+            }
+            Err(_) => {
+                if args.json {
+                    println!(r#"{{"error":"staging refused","install_authorized":false}}"#)
+                }
+                eprintln!(
+                    "Staging refused. Check the private vault, lock target, current evidence and receipt. Review again before retrying."
+                );
+                return Ok(2);
+            }
+        }
+    }
+    if let Command::Init { ref path } = args.command {
+        ensure!(
+            !args.public && args.cache.is_none() && args.policy.is_none() && args.rules.is_none(),
+            "discovery only"
+        );
+        return workspace::init(path, args.json);
+    }
+    if let Command::Audit { ref path } = args.command {
+        ensure!(
+            args.policy.is_none() && args.rules.is_none(),
+            "advisories only"
+        );
+        let result = workspace::audit(path, args.public, args.cache, args.json);
+        if result.is_err() && !args.json {
+            eprintln!(
+                "Cannot audit this lock. Run adg init to see formats. Check registry sources, exact versions, supported lock schema and private cache permissions."
+            );
+            return Ok(2);
+        }
+        return result;
+    }
     if let Command::Rules {
         action: RuleAction::Validate { ref file },
     } = args.command
@@ -404,7 +475,11 @@ fn run(args: Args) -> Result<u8> {
         },
         #[cfg(feature = "mcp")]
         Command::Serve { .. } => unreachable!(),
-        Command::Diff { .. }
+        #[cfg(all(unix, feature = "staging"))]
+        Command::Stage { .. } => unreachable!(),
+        Command::Init { .. }
+        | Command::Audit { .. }
+        | Command::Diff { .. }
         | Command::Rules { .. }
         | Command::Policy { .. }
         | Command::Demo
@@ -454,7 +529,11 @@ fn run(args: Args) -> Result<u8> {
     Ok(report.decision.code())
 }
 fn main() -> ExitCode {
-    let args = Args::parse();
+    let args = if std::env::args_os().len() == 1 {
+        Args::parse_from(["adg", "init"])
+    } else {
+        Args::parse()
+    };
     let json = args.json;
     #[cfg(feature = "mcp")]
     let json = json && !matches!(args.command, Command::Serve { .. });

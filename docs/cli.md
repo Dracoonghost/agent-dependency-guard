@@ -6,6 +6,9 @@ Run these examples from the repository root after installing the CLI.
 
 | Command | Coverage |
 |---|---|
+| `adg` or `adg init [PATH]` | Read-only discovery and next steps. No network or project changes. |
+| `adg audit FILE` | [Advisory inventory](coverage.md) for npm, Cargo, Go, Composer and NuGet. Optional --cache and --public. |
+| `adg stage --vault DIR review` | [Experimental inactive tree](staging.md), Unix staging feature only. |
 | `adg demo` | Run three offline ownership scenarios with a fixed demonstration policy. |
 | `adg status` | Show policy fingerprint, coverage settings, cache directory status and compiled MCP support for this invocation. |
 | `adg doctor` | Run the offline self-test and check configuration. Does not test live service connectivity or cache freshness. |
