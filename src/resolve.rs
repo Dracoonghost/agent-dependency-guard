@@ -15,7 +15,9 @@ const DRIVER: &str = r#"
 import runpy, sys
 def offline(event, args):
     if event in ('socket.connect', 'socket.getaddrinfo', 'subprocess.Popen', 'os.system'):
-        raise RuntimeError("unexpected resolver operation")
+        # Platform probes handle an unavailable external command as an OS error.
+        # Preserve denial while letting those probes fall back to local metadata.
+        raise PermissionError("ADG denied " + event)
 sys.addaudithook(offline)
 sys.path.insert(0, 'resolver.whl')
 runpy.run_module('pip', run_name='__main__')
@@ -26,6 +28,7 @@ fn run(python: &Path, dir: &Path, root: &str) -> Result<()> {
         python.is_absolute() && python.is_file(),
         "trusted absolute Python path required"
     );
+    let diagnostics = tempfile::tempfile_in(dir)?;
     let mut child = Command::new(python)
         .current_dir(dir)
         .env_clear()
@@ -55,12 +58,35 @@ fn run(python: &Path, dir: &Path, root: &str) -> Result<()> {
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(diagnostics.try_clone()?)
         .spawn()?;
     let start = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
-            ensure!(status.success(), "no resolution");
+            if !status.success() {
+                use std::io::{Read, Seek};
+                let mut log = diagnostics;
+                log.rewind()?;
+                let mut buf = vec![];
+                log.take(32768).read_to_end(&mut buf)?;
+                let log = String::from_utf8_lossy(&buf);
+                for (needle, reason) in [
+                    ("ADG denied subprocess", "external process denied"),
+                    ("ADG denied socket", "network denied"),
+                    ("No matching distribution", "no compatible wheel"),
+                    ("ResolutionImpossible", "conflicting constraints"),
+                    ("ModuleNotFoundError", "missing runtime module"),
+                    ("PermissionError", "interpreter permission"),
+                    ("ImportError", "interpreter import"),
+                    ("FileNotFoundError", "missing runtime file"),
+                    ("not a supported wheel", "unsupported wheel"),
+                ] {
+                    if log.contains(needle) {
+                        bail!(reason);
+                    }
+                }
+                bail!("pip dry run failed");
+            }
             return Ok(());
         }
         if start.elapsed() > Duration::from_secs(30) {
@@ -78,6 +104,9 @@ pub fn review(
     pip: &Path,
     report: &mut Report,
 ) -> Result<Vec<Wheel>> {
+    report
+        .checks
+        .insert("resolver".into(), "input verification incomplete".into());
     let req = Requirement::parse(root)?;
     ensure!(
         root == root.trim() && !root.contains(['\n', '\r']) && dir.symlink_metadata()?.is_dir(),
@@ -111,7 +140,19 @@ pub fn review(
         allowed.insert(staged, (w.name, w.version, w.sha256));
     }
     ensure!(!allowed.is_empty(), "empty wheelhouse");
-    run(python, &stage, root)?;
+    report
+        .checks
+        .insert("resolver".into(), "interpreter unavailable".into());
+    if let Err(error) = run(python, &stage, root) {
+        if let Some(reason) = error.downcast_ref::<&'static str>() {
+            report.checks.insert("resolver".into(), reason.to_string());
+        }
+        return Err(error);
+    }
+    report.checks.insert(
+        "resolver".into(),
+        "selection verification incomplete".into(),
+    );
     let answer: Value =
         serde_json::from_slice(&bounded(&stage.join("selection.json"), 4 * 1024 * 1024)?)?;
     ensure!(
@@ -155,6 +196,9 @@ pub fn review(
     let manifest = json!({"schema_version":1,"target":{"sys_platform":env["sys_platform"],"python_full_version":env["python_full_version"]},"roots":roots,"wheels":wheels});
     let lockfile = candidates.join("review.json");
     fs::write(&lockfile, serde_json::to_vec(&manifest)?)?;
+    report
+        .checks
+        .insert("resolver".into(), "graph verification incomplete".into());
     let artifacts = lock::review(&lockfile, report)?;
     report.scope = "local-resolution-only";
     report
