@@ -1,0 +1,14 @@
+# Fictional example. Replace every sample value before submitting.
+schema_version = 1
+registry = "pypi"
+distribution = "demo-sdk"
+namespace = "demo_sdk"
+ownership = "exclusive"
+review = "pending"
+contributor = "sample-contributor"
+project_url = "https://pypi.org/project/demo-sdk/"
+source_url = "https://github.com/example/demo-sdk"
+version = "1.0"
+wheel_sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+allow_module = "demo_sdk.client"
+block_module = "demo_sdk.helper"

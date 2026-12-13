@@ -1,0 +1,63 @@
+# ADG command reference
+
+Run these examples from the repository root after installing the CLI.
+
+## Commands
+
+| Command | Coverage |
+|---|---|
+| `adg demo` | Run three offline ownership scenarios with a fixed demonstration policy. |
+| `adg status` | Show policy fingerprint, coverage settings, cache directory status and compiled MCP support for this invocation. |
+| `adg doctor` | Run the offline self-test and check configuration. Does not test live service connectivity or cache freshness. |
+| `adg contribute init FILE [--shared]` | Write a fictional TOML example to a new file. |
+| `adg contribute validate PATH... [--wheel FILE]` | Test candidates together. Optionally match one against a local wheel. |
+| `adg inspect FILE.whl ...` | Inspect supplied wheels together, check inventory and ownership, and compute SHA-256. No dependency resolution. |
+| `adg plan LOCK.json` | Verify the supplied local hashes, check supplied versions against numeric dependency constraints and review the graph. Outputs a review digest, never an executable plan. |
+| `adg scan demo==1.0` | Use cached PyPI Simple metadata, wheel and OSV records for exact pins. Requires populated --cache or explicit --public. |
+| `adg scan --requirements FILE` | Read one numeric exact pin per line, ignoring empty lines and whole-line comments. |
+| `adg scan --project DIR` | Read only static project.dependencies from pyproject.toml. Optional, build and dependency groups are excluded. |
+| `adg policy validate --policy FILE` | Check v1 TOML. No implicit project policy discovery. |
+| `adg serve --lock LOCK.json` | Optional MCP feature. Offline, immutable startup snapshot over stdio. |
+
+Use --json for machine-readable scan reports, --offline to explicitly forbid the network and --policy with a trusted file. The CLI does not run a shell, import wheels, install packages or invoke Python.
+
+### Public lookups
+
+Only use --public for public names. It permits OSV queries for all supplied or inspected package names and versions. For scan it also permits PyPI index and wheel downloads. Do not apply it to private projects. The private cache is optional, persists until deleted and is trusted as local evidence. Use a separate empty directory under your control with mode 0700. No telemetry.
+
+```sh
+adg --public --cache "$HOME/.adg-cache" scan 'requests==2.32.4' --json
+adg --offline --cache "$HOME/.adg-cache" scan 'requests==2.32.4' --json
+```
+
+This is an example query, not a recommendation or claim about the package. Live HTTP remains unverified in this preview. The offline suite exercises the adapters with synthetic cached responses. OSV records with MAL identifiers or aliases and numeric scores of at least 9 block. Other active advisories, including unscored CVSS vectors, require review. This preview does not calculate vector scores, guarantee MAL feed completeness or verify attestations. OSV queries follow up to eight pages. Missing, repeated or invalid continuation data yields UNKNOWN unless a stronger block applies. OSV cache lifetime is set by policy up to 24 hours, PyPI index lifetime is one hour. Cache hits recheck the recorded digest.
+
+### Exit codes and JSON
+
+| Code | Decision | Meaning |
+|---|---|---|
+| 11 | BLOCK | A hard violation takes precedence over other outcomes. |
+| 12 | UNKNOWN | Required evidence is incomplete or an input is unsupported. |
+| 10 | REVIEW | A finding requires human investigation. |
+| 0 | ALLOW | The stated scope passed configured checks. Successful validation and server shutdown also use 0. |
+| 2 | Input error | Invalid arguments, configuration or file access. |
+
+Use the process exit code, verify schema_version 1 and require the intended scope and coverage. Scan reports include evaluation time in Unix seconds, scanner version, policy digest, decision, findings, per-source checks, inspected wheels and an optional graph. Findings include rule, subject, evidence and remedy. Treat filenames and identifiers as untrusted data. Do not share reports from private projects without review.
+
+### Lock and policy format
+
+The fixture generator writes an example review.json. Its schema_version is 1, roots are exact pins and wheels is an array of filename and lowercase sha256 objects. Files must be next to the lock. Supported pure wheel tags are py3-none-any and py2.py3-none-any. ADG checks unconditional Requires-Dist dependencies against the exact wheels supplied. It supports bare names, numeric ==, !=, <, <=, >, >= and ~= comparisons, comma-separated intersections, and numeric prefix wildcards with == or !=. It does not choose package versions. For conditional dependencies see the [target guide](targets.md). Direct references and nonnumeric releases remain unsupported. The scan command and root pins still require exact releases.
+
+ADG reads Requires-Dist directly, traverses cycles with a visited set and rejects missing or unreachable nodes, conflicting providers and changed files. Unsupported edges cause UNKNOWN. The graph digest covers the lock, derived edges, policy digest and scanner version. It does not attest origin, verify target compatibility or prove that the lock itself was trusted.
+
+Policy keys are schema_version, require_advisories, max_age_seconds, shared, owners and optional deny. Use canonical distribution names and lowercase import prefixes. Quote dotted TOML keys. Ownership comparisons conservatively fold ASCII case. The full policy replaces the default. Guard the policy outside the agent's writable area.
+
+## Read-only MCP
+
+Build with --features mcp. From a trusted MCP client configuration, set the executable to the absolute path of the built adg and pass separate arguments for --policy, the trusted policy path, serve, --lock and the fixed lock path. To try it with Codex, run `mkdir -p target && python3 examples/fixtures.py target/quickstart` once in a fresh checkout. The following command registers a local server in your client. Use only a trusted binary and paths you control.
+
+```sh
+codex mcp add adg-demo -- "$(command -v adg)" --policy "$PWD/examples/demo.toml" serve --lock "$PWD/target/quickstart/review.json"
+```
+
+The sole tool, get_policy_decision, takes an empty object and returns a JSON summary as text. Restart the process after any change or evidence expiry. The server accepts no caller-selected paths, network access, approval or install operations. Limits are 64 KiB per summary, 100 successful calls and 1 MiB of inbound session data. A local protocol test covers initialization, listing, parity and rejected calls. No Codex settings were changed or real client session verified.

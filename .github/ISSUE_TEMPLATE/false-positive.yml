@@ -1,0 +1,24 @@
+name: Incorrect scanner decision
+description: Report a reproducible false positive or unsupported benign input
+body:
+  - type: markdown
+    attributes:
+      value: "Use SECURITY.md for sensitive reports. Omit secrets, private names, live malware and raw logs."
+  - type: input
+    id: version
+    attributes:
+      label: ADG version and platform
+    validations:
+      required: true
+  - type: textarea
+    id: observation
+    attributes:
+      label: Expected and actual decisions, including the rule ID
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Minimal inert reproduction or public evidence
+    validations:
+      required: true

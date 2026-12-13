@@ -1,0 +1,14 @@
+# A shared root must stay open to independent child modules.
+schema_version = 1
+registry = "pypi"
+distribution = "part-one"
+namespace = "demo_shared"
+ownership = "shared"
+review = "pending"
+contributor = "sample-contributor"
+project_url = "https://pypi.org/project/part-one/"
+source_url = "https://github.com/example/part-one"
+version = "1.0"
+wheel_sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+allow_module = "demo_shared.one"
+block_module = "demo_shared"

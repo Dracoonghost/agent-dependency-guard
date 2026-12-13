@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 374" width="1080" height="374" role="img" aria-labelledby="title desc">
+  <title id="title">Agent Dependency Guard — import ownership check</title>
+  <desc id="desc">sample-app requires demo-helper, which puts helper.py inside demo_sdk. Policy reserves that namespace for demo-sdk, so ADG returns BLOCK.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="0.35"><stop stop-color="#101c31"/><stop offset="1" stop-color="#09121e"/></linearGradient>
+    <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#6482a9" opacity=".23"/></pattern>
+    <marker id="arr" refX="8" refY="4" markerWidth="9" markerHeight="8" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#72d9da"/></marker>
+  </defs>
+  <rect width="1080" height="374" rx="21" fill="url(#bg)"/>
+  <rect width="1080" height="374" rx="21" fill="url(#dots)"/>
+  <g font-family="Arial, Helvetica, sans-serif" fill="#f2f8ff">
+    <g transform="translate(41 30)" fill="none" stroke="#76ebcd" stroke-linejoin="round" stroke-width="3.4">
+      <path d="M24 0L46 8V24Q46 39 24 51Q2 39 2 24V8Z" fill="#153a42"/>
+      <path d="M15 16V33H32V16M15 24H24V12" stroke-width="2.5"/>
+      <g fill="#76ebcd" stroke="none"><circle cx="15" cy="16" r="3.8"/><circle cx="24" cy="12" r="3.8"/><circle cx="32" cy="16" r="3.8"/></g>
+    </g>
+    <text x="104" y="66" font-size="36" font-weight="700" letter-spacing="-.9">Agent Dependency Guard</text>
+    <text x="1037" y="62" text-anchor="end" font-size="15" font-weight="700" letter-spacing="2.2" fill="#8cbbb9">PYTHON  /  OFFLINE DEMO</text>
+    <path d="M42 103H1038" stroke="#345068"/>
+    <g font-size="15" letter-spacing="1.8" font-weight="700" fill="#aac0d6">
+      <text x="43" y="143">REQUESTED</text><text x="358" y="143">DEPENDENCY</text><text x="681" y="143">FILE IN THE WHEEL</text>
+    </g>
+    <g fill="#172b40" stroke="#3b5971" stroke-width="1.5">
+      <rect x="42" y="159" width="217" height="68" rx="11"/><rect x="357" y="159" width="229" height="68" rx="11"/>
+      <rect x="681" y="159" width="357" height="68" rx="11" fill="#302531" stroke="#f79688"/>
+    </g>
+    <path d="M260 193H346M586 193H670" stroke="#72d9da" stroke-width="2.4" marker-end="url(#arr)"/>
+    <g font-family="Menlo,Consolas,monospace" text-anchor="middle" font-size="25">
+      <text x="150" y="201">sample-app</text><text x="471" y="201">demo-helper</text>
+      <text x="859" y="201"><tspan fill="#ffab99" font-weight="700">demo_sdk</tspan>/helper.py</text>
+    </g>
+    <path d="M860 228V252Q860 262 850 262H106Q96 262 96 272V287" stroke="#fa9989" stroke-width="2" fill="none" stroke-dasharray="6 5"/>
+    <rect x="42" y="287" width="108" height="48" rx="9" fill="#ffab99"/>
+    <text x="96" y="318" fill="#341a23" font-size="20" font-weight="700" text-anchor="middle" letter-spacing="1">BLOCK</text>
+    <text x="175" y="319" font-size="23">Only <tspan font-family="Menlo,Consolas,monospace" fill="#76ebcd">demo-sdk</tspan> may provide modules under <tspan font-family="Menlo,Consolas,monospace" fill="#ffab99">demo_sdk</tspan>.</text>
+  </g>
+</svg>

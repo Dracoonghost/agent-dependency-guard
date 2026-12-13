@@ -1,0 +1,466 @@
+//! Explicit public queries only. No ambient proxies, redirects or package-provided endpoints.
+use crate::{Decision, Policy, Report, archive, bounded, digest, wheel};
+use anyhow::{Context, Result, ensure};
+use reqwest::{Url, blocking::Client};
+use serde::{Deserialize, Serialize};
+use std::{
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+#[derive(Debug)]
+struct Stale;
+impl std::fmt::Display for Stale {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("stale evidence")
+    }
+}
+impl std::error::Error for Stale {}
+const JSON_MAX: usize = 4 * 1024 * 1024;
+#[derive(Deserialize)]
+struct Index {
+    name: String,
+    files: Vec<File>,
+}
+#[derive(Deserialize)]
+struct File {
+    filename: String,
+    url: String,
+    hashes: Hashes,
+    yanked: serde_json::Value,
+}
+#[derive(Deserialize)]
+struct Hashes {
+    sha256: String,
+}
+#[derive(Deserialize, Serialize)]
+struct Page {
+    #[serde(default)]
+    vulns: Vec<Advisory>,
+    next_page_token: Option<String>,
+}
+#[derive(Deserialize, Serialize)]
+struct Advisory {
+    id: String,
+    modified: String,
+    withdrawn: Option<String>,
+    #[serde(default)]
+    aliases: Vec<String>,
+    #[serde(default)]
+    severity: Vec<Severity>,
+}
+#[derive(Deserialize, Serialize)]
+struct Severity {
+    score: String,
+}
+#[derive(Deserialize, Serialize)]
+struct Cached {
+    key: String,
+    at: u64,
+    bytes: Vec<u8>,
+    sha256: String,
+}
+pub struct Sources {
+    client: Option<Client>,
+    cache: Option<PathBuf>,
+}
+impl Sources {
+    pub fn new(online: bool, cache: Option<PathBuf>) -> Result<Self> {
+        if let Some(dir) = &cache {
+            if online && !dir.exists() {
+                let mut b = std::fs::DirBuilder::new();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::DirBuilderExt;
+                    b.mode(0o700);
+                }
+                b.create(dir)?;
+            }
+            ensure!(dir.symlink_metadata()?.is_dir(), "cache directory");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                ensure!(
+                    dir.metadata()?.permissions().mode() & 0o077 == 0,
+                    "private cache required"
+                );
+            }
+        }
+        let client = if online {
+            Some(
+                Client::builder()
+                    .no_proxy()
+                    .https_only(true)
+                    .redirect(reqwest::redirect::Policy::none())
+                    .timeout(Duration::from_secs(15))
+                    .connect_timeout(Duration::from_secs(5))
+                    .user_agent(concat!("adg/", env!("CARGO_PKG_VERSION")))
+                    .build()?,
+            )
+        } else {
+            None
+        };
+        Ok(Self { client, cache })
+    }
+    fn read(
+        &self,
+        key: &str,
+        now: u64,
+        ttl: u64,
+        max: usize,
+        fetch: impl FnOnce(&Client) -> Result<Vec<u8>>,
+    ) -> Result<(Vec<u8>, u64)> {
+        let path = self
+            .cache
+            .as_ref()
+            .map(|dir| dir.join(digest(key.as_bytes())));
+        if let Some(file) = &path
+            && let Ok(raw) = bounded(file, max * 4 + 1024)
+            && let Ok(c) = serde_json::from_slice::<Cached>(&raw)
+            && c.key == key
+            && c.bytes.len() <= max
+            && digest(&c.bytes) == c.sha256
+        {
+            if c.at <= now && now - c.at < ttl {
+                return Ok((c.bytes, c.at));
+            }
+            if self.client.is_none() {
+                return Err(Stale.into());
+            }
+        }
+        let data = fetch(self.client.as_ref().context("offline cache miss")?)?;
+        ensure!(data.len() <= max, "limit");
+        if let Some(file) = path {
+            let entry = Cached {
+                key: key.into(),
+                at: now,
+                sha256: digest(&data),
+                bytes: data,
+            };
+            store(&file, &serde_json::to_vec(&entry)?)?;
+            return Ok((entry.bytes, now));
+        }
+        Ok((data, now))
+    }
+    pub fn advisory(&self, n: &str, v: &str, p: &Policy, r: &mut Report) {
+        let key = format!("advisories:{n}=={v}");
+        let mut next: Option<String> = None;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut retrieved = r.evaluated_at;
+        let mut records = 0;
+        for index in 0..8 {
+            let mut body = serde_json::json!({"package":{"name":n,"ecosystem":"PyPI"},"version":v});
+            let page_key = if let Some(token) = next.take() {
+                let part = format!("{key}:{retrieved}:{}", digest(token.as_bytes()));
+                body["page_token"] = token.into();
+                part
+            } else {
+                key.clone()
+            };
+            let query = self
+                .read(
+                    &page_key,
+                    r.evaluated_at,
+                    p.max_age_seconds,
+                    JSON_MAX,
+                    |client| {
+                        let res = client
+                            .post("https://api.osv.dev/v1/query")
+                            .json(&body)
+                            .send()?;
+                        response(res, JSON_MAX, true)
+                    },
+                )
+                .and_then(|(b, t)| Ok((parse_page(&b)?, t)));
+            let (page, t) = match query {
+                Ok(value) => value,
+                Err(error) => {
+                    let stale = error.is::<Stale>();
+                    let status = if stale {
+                        "stale"
+                    } else {
+                        "unavailable or invalid"
+                    };
+                    r.checks
+                        .insert(key, format!("{status} after {index} complete pages"));
+                    if p.require_advisories || index > 0 {
+                        r.incomplete(
+                            if stale {
+                                "advisory.stale"
+                            } else if index > 0 {
+                                "advisory.pagination"
+                            } else {
+                                "advisory.unavailable"
+                            },
+                            n,
+                        );
+                    }
+                    return;
+                }
+            };
+            retrieved = retrieved.min(t);
+            records += page.vulns.len();
+            for a in page.vulns {
+                if a.withdrawn.is_some() {
+                    r.checks
+                        .insert(format!("withdrawn:{}", a.id), "excluded".into());
+                    continue;
+                }
+                let malware =
+                    a.id.starts_with("MAL-") || a.aliases.iter().any(|id| id.starts_with("MAL-"));
+                let critical = a
+                    .severity
+                    .iter()
+                    .any(|s| s.score.parse::<f64>().is_ok_and(|x| x >= 9.));
+                r.finding(
+                    if malware || critical {
+                        Decision::Block
+                    } else {
+                        Decision::Review
+                    },
+                    if malware {
+                        "advisory.malware"
+                    } else {
+                        "advisory.vulnerability"
+                    },
+                    n,
+                    &a.id,
+                    "Check the advisory and choose an unaffected release.",
+                );
+            }
+
+            match page.next_page_token {
+                None => {
+                    r.checks.insert(
+                        key,
+                        format!(
+                            "OSV retrieved {retrieved}, {records} records in {} page(s)",
+                            index + 1
+                        ),
+                    );
+                    return;
+                }
+                Some(token)
+                    if (1..=2048).contains(&token.len())
+                        && token.bytes().all(|c| c.is_ascii_graphic())
+                        && seen.insert(token.clone()) =>
+                {
+                    next = Some(token);
+                }
+                _ => break,
+            }
+        }
+        r.checks.insert(key, "incomplete pagination".into());
+        r.incomplete("advisory.pagination", n);
+    }
+    pub fn public(&self, n: &str, v: &str, r: &mut Report) -> Result<wheel::Wheel> {
+        ensure!(crate::canonical(n)? == n && wheel::valid_version(v), "pin");
+        let (raw, at) = self.read(&format!("pypi:{n}"), r.evaluated_at, 3600, JSON_MAX, |c| {
+            response(
+                c.get(format!("https://pypi.org/simple/{n}/"))
+                    .header("Accept", "application/vnd.pypi.simple.v1+json")
+                    .send()?,
+                JSON_MAX,
+                true,
+            )
+        })?;
+        let file = select(&raw, n, v)?;
+        r.checks
+            .insert(format!("pypi:{n}"), format!("retrieved {at}"));
+        let url = artifact_url(&file)?;
+        if file.yanked != false {
+            r.finding(
+                Decision::Review,
+                "registry.yanked",
+                n,
+                "yanked release",
+                "Select a supported release.",
+            );
+        }
+        // Cache binary artifacts separately, keyed by the expected registry digest.
+        let path = self
+            .cache
+            .as_ref()
+            .map(|dir| dir.join(format!("wheel-{}", file.hashes.sha256)));
+        let data = if let Some(cache) = &path
+            && let Ok(bytes) = bounded(cache, archive::MAX)
+            && digest(&bytes) == file.hashes.sha256
+        {
+            bytes
+        } else {
+            let bytes = response(
+                self.client.as_ref().context("offline")?.get(url).send()?,
+                archive::MAX,
+                false,
+            )?;
+            if digest(&bytes) != file.hashes.sha256 {
+                r.finding(
+                    Decision::Block,
+                    "registry.hash",
+                    n,
+                    "digest mismatch",
+                    "Discard the artifact.",
+                );
+                anyhow::bail!("digest");
+            }
+            if let Some(path) = path {
+                store(&path, &bytes)?;
+            }
+            bytes
+        };
+        wheel::parse(&file.filename, &data)
+    }
+}
+fn store(path: &Path, bytes: &[u8]) -> Result<()> {
+    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().context("cache")?)?;
+    tmp.write_all(bytes)?;
+    tmp.persist(path)?;
+    Ok(())
+}
+fn parse_page(data: &[u8]) -> Result<Page> {
+    let value: serde_json::Value = serde_json::from_slice(data)?;
+    ensure!(
+        value.as_object().is_some_and(|v| v
+            .keys()
+            .all(|k| matches!(k.as_str(), "vulns" | "next_page_token"))),
+        "unknown response"
+    );
+    ensure!(
+        value.get("next_page_token").is_none_or(|t| t.is_string()),
+        "invalid token"
+    );
+    let page: Page = serde_json::from_slice(data)?;
+    ensure!(
+        page.vulns.len() <= 1000
+            && page.vulns.iter().all(|a| !a.modified.is_empty()
+                && a.withdrawn.as_ref().is_none_or(|d| !d.is_empty())
+                && !a.id.is_empty()
+                && a.id.len() < 128
+                && a.id
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))),
+        "bad id"
+    );
+    Ok(page)
+}
+fn response(res: reqwest::blocking::Response, max: usize, json: bool) -> Result<Vec<u8>> {
+    ensure!(
+        res.status().as_u16() == 200 && res.content_length().is_none_or(|l| l <= max as u64),
+        "http"
+    );
+    let ct = res
+        .headers()
+        .get("content-type")
+        .context("type")?
+        .to_str()?
+        .split(';')
+        .next()
+        .unwrap_or("");
+    ensure!(
+        if json {
+            matches!(
+                ct,
+                "application/json" | "application/vnd.pypi.simple.v1+json"
+            )
+        } else {
+            matches!(ct, "application/octet-stream" | "application/zip")
+        },
+        "type"
+    );
+    let mut buf = Vec::new();
+    res.take(max as u64 + 1).read_to_end(&mut buf)?;
+    ensure!(buf.len() <= max, "size");
+    Ok(buf)
+}
+fn artifact_url(file: &File) -> Result<Url> {
+    let u = Url::parse(&file.url)?;
+    ensure!(
+        u.scheme() == "https"
+            && u.host_str() == Some("files.pythonhosted.org")
+            && u.port().is_none()
+            && u.username().is_empty()
+            && u.password().is_none()
+            && u.query().is_none()
+            && u.fragment().is_none()
+            && u.path().starts_with("/packages/")
+            && u.path().rsplit('/').next() == Some(&file.filename),
+        "artifact origin"
+    );
+    Ok(u)
+}
+fn select(raw: &[u8], n: &str, v: &str) -> Result<File> {
+    let idx: Index = serde_json::from_slice(raw)?;
+    ensure!(crate::canonical(&idx.name)? == n, "registry mismatch");
+    let suffix = format!("-{v}");
+    let mut candidates = idx.files.into_iter().filter(|f| {
+        wheel::pure_prefix(&f.filename)
+            .and_then(|stem| stem.strip_suffix(&suffix))
+            .is_some_and(|s| crate::canonical(s).is_ok_and(|name| name == n))
+    });
+    let file = candidates.next().context("wheel unavailable")?;
+    ensure!(
+        candidates.next().is_none()
+            && file.hashes.sha256.len() == 64
+            && file.hashes.sha256.bytes().all(|b| b.is_ascii_hexdigit()),
+        "artifact selection"
+    );
+    Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pages() {
+        assert!(parse_page(b"{}").unwrap().vulns.is_empty());
+        for b in [
+            "null",
+            "{\"error\":true}",
+            "{\"vulns\":null}",
+            "{\"vulns\":[{}]}",
+        ] {
+            assert!(parse_page(b.as_bytes()).is_err());
+        }
+    }
+    #[test]
+    fn registry() {
+        let body = serde_json::json!({"name":"demo","files":[{"filename":"demo-1-py3-none-any.whl","hashes":{"sha256":"1".repeat(64)},"url":"https://files.pythonhosted.org/packages/demo-1-py3-none-any.whl","yanked":false}]});
+        let mut f = select(body.to_string().as_bytes(), "demo", "1").unwrap();
+        assert!(artifact_url(&f).is_ok());
+        f.url = "https://localhost/packages/demo-1-py3-none-any.whl".into();
+        assert!(artifact_url(&f).is_err());
+    }
+    #[test]
+    fn cache() {
+        let dir = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let key = "advisories:demo==1";
+        let data = br#"{"vulns":[{"id":"MAL-2026-1","modified":"2026-01-01"}]}"#;
+        let c = Cached {
+            key: key.into(),
+            at: 10,
+            bytes: data.to_vec(),
+            sha256: digest(data),
+        };
+        store(
+            &dir.path().join(digest(key.as_bytes())),
+            &serde_json::to_vec(&c).unwrap(),
+        )
+        .unwrap();
+        let s = Sources::new(false, Some(dir.path().into())).unwrap();
+        let p = Policy::parse(crate::DEFAULT_POLICY).unwrap();
+        for (now, d) in [
+            (9, Decision::Unknown),
+            (11, Decision::Block),
+            (86410, Decision::Unknown),
+        ] {
+            let mut r = Report::new(&p, now);
+            s.advisory("demo", "1", &p, &mut r);
+            assert_eq!(r.decision, d);
+        }
+    }
+}

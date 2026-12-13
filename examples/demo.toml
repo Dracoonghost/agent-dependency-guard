@@ -1,0 +1,7 @@
+# Synthetic inventory-only demo. Does not require online advisory evidence.
+schema_version = 1
+require_advisories = false
+max_age_seconds = 86400
+shared = ["demo_shared"]
+[owners]
+demo_sdk = "demo-sdk"

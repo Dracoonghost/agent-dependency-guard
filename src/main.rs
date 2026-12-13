@@ -1,0 +1,353 @@
+#![forbid(unsafe_code)]
+mod contribute;
+mod demo;
+mod diagnostics;
+#[cfg(feature = "mcp")]
+mod mcp;
+use adg::{Decision, Policy, Report, bounded, lock::pin, sources::Sources};
+use anyhow::{Context, Result, ensure};
+use clap::{Parser, Subcommand};
+use std::{
+    path::PathBuf,
+    process::ExitCode,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+#[derive(Parser)]
+#[command(
+    version,
+    about = "Review Python wheel inventories. Never installs packages."
+)]
+struct Args {
+    #[command(subcommand)]
+    command: Command,
+    /// Explicitly selected trusted policy. Never auto-discovered.
+    #[arg(long, global = true)]
+    policy: Option<PathBuf>,
+    /// Explicitly enable a trusted review-only TOML rule pack.
+    #[arg(long, global = true)]
+    rules: Option<PathBuf>,
+    #[arg(long, global = true)]
+    json: bool,
+    /// Permit public PyPI and OSV lookups for all given names.
+    #[arg(long, global = true, conflicts_with = "offline")]
+    public: bool,
+    /// Forbid network use (default).
+    #[arg(long, global = true)]
+    offline: bool,
+    /// Optional private evidence cache directory.
+    #[arg(long, global = true)]
+    cache: Option<PathBuf>,
+}
+#[derive(Subcommand)]
+enum Command {
+    /// Check a rule pack and its fixtures without activating it.
+    Rules {
+        #[command(subcommand)]
+        action: RuleAction,
+    },
+    /// Run three synthetic ownership checks locally without Python.
+    Demo,
+    /// Display policy, cache and compiled capabilities for this invocation.
+    Status,
+    /// Check configuration and exercise the offline scanner.
+    Doctor,
+    /// Prepare or test a pending community identity mapping.
+    Contribute {
+        #[command(subcommand)]
+        action: contribute::Action,
+    },
+    /// Check local py3 or py2.py3 pure Python wheels together.
+    Inspect {
+        #[arg(required = true)]
+        wheels: Vec<PathBuf>,
+    },
+    /// Review exact public distribution==version pins, or cached copies.
+    Scan {
+        pins: Vec<String>,
+        #[arg(long)]
+        requirements: Option<PathBuf>,
+        #[arg(long)]
+        project: Option<PathBuf>,
+    },
+    /// Check a local JSON lock, selected extras and supported target conditions.
+    Plan { lock: PathBuf },
+    /// Serve one offline lock review over MCP stdio. Restart to refresh.
+    #[cfg(feature = "mcp")]
+    Serve {
+        #[arg(long)]
+        lock: PathBuf,
+    },
+    /// Validate a policy without scanning.
+    Policy {
+        #[command(subcommand)]
+        action: PolicyAction,
+    },
+}
+#[derive(Subcommand)]
+enum RuleAction {
+    Validate { file: PathBuf },
+}
+#[derive(Subcommand)]
+enum PolicyAction {
+    Validate,
+}
+fn text(path: &std::path::Path) -> Result<String> {
+    Ok(String::from_utf8(bounded(path, 256 * 1024)?)?)
+}
+fn run(args: Args) -> Result<u8> {
+    if let Command::Rules {
+        action: RuleAction::Validate { ref file },
+    } = args.command
+    {
+        ensure!(
+            !args.public && args.policy.is_none() && args.cache.is_none() && args.rules.is_none(),
+            "offline only"
+        );
+        let data = adg::bounded(file, 65536)?;
+        return match adg::rules::parse(std::str::from_utf8(&data)?) {
+            Ok(rules) => {
+                if args.json {
+                    println!(
+                        "{}",
+                        serde_json::json!({"valid":true,"rules":rules.len(),"fixtures":2*rules.len(),"activated":false})
+                    );
+                } else {
+                    println!(
+                        "PASS   {} review rules, {} fixtures. Active policy unchanged.",
+                        rules.len(),
+                        2 * rules.len()
+                    );
+                }
+                Ok(0)
+            }
+            Err(err) => {
+                if args.json {
+                    println!(
+                        "{}",
+                        serde_json::json!({"valid":false,"error":err.to_string()})
+                    );
+                } else {
+                    eprintln!("{err}");
+                }
+                Ok(2)
+            }
+        };
+    }
+    if matches!(args.command, Command::Demo | Command::Contribute { .. }) {
+        ensure!(
+            !args.public && args.policy.is_none() && args.cache.is_none() && args.rules.is_none(),
+            "fixed offline configuration"
+        );
+        if let Command::Contribute { ref action } = args.command {
+            return Ok(contribute::run(action, args.json));
+        }
+        return demo::run(args.json);
+    }
+    let custom = args.policy.is_some();
+    let mut p = Policy::parse(&match args.policy {
+        Some(path) => text(&path)?,
+        None => adg::DEFAULT_POLICY.into(),
+    })?;
+    if let Some(file) = args.rules {
+        p.rules = adg::rules::parse(std::str::from_utf8(&bounded(&file, 65536)?)?)?;
+    }
+    if matches!(args.command, Command::Doctor | Command::Status) {
+        ensure!(!args.public, "offline diagnostics");
+        return diagnostics::run(
+            &p,
+            custom,
+            args.cache,
+            matches!(args.command, Command::Doctor),
+            args.json,
+        );
+    }
+    if matches!(args.command, Command::Policy { .. }) {
+        if args.json {
+            println!("{{\"valid\":true}}");
+        } else {
+            println!("Policy v1 valid");
+        }
+        return Ok(0);
+    }
+    let mut report = Report::new(&p, SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs());
+    #[cfg(feature = "mcp")]
+    if let Command::Serve { ref lock } = args.command {
+        ensure!(!args.public && !args.json, "stdio requires offline mode");
+        return mcp::serve(lock, &p, report, args.cache);
+    }
+    let mut artifacts = Vec::new();
+    let lookup = args.public || args.cache.is_some();
+    let sources = Sources::new(args.public, args.cache)?;
+    match args.command {
+        Command::Inspect { wheels } => {
+            ensure!(wheels.len() <= 100, "too many files");
+            let mut size = 0u64;
+            for (i, path) in wheels.iter().enumerate() {
+                size = size
+                    .saturating_add(path.symlink_metadata().map(|m| m.len()).unwrap_or_default());
+                if size > 500 * 1024 * 1024 {
+                    report.incomplete("inventory.limit", "request");
+                    break;
+                }
+                match adg::local(path) {
+                    Ok(w) => {
+                        if lookup && !p.deny.contains(&w.name) {
+                            sources.advisory(&w.name, &w.version, &p, &mut report);
+                        }
+                        if adg::add_wheel(&mut artifacts, w).is_err() {
+                            report.incomplete("inventory.limit", "request");
+                            break;
+                        }
+                    }
+                    Err(_) => report
+                        .incomplete("wheel.invalid-or-unsupported", &format!("input {}", i + 1)),
+                }
+            }
+        }
+        Command::Scan {
+            mut pins,
+            requirements,
+            project,
+        } => {
+            if let Some(path) = requirements {
+                pins.extend(
+                    text(&path)?
+                        .lines()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty() && !s.starts_with('#'))
+                        .map(String::from),
+                );
+            }
+            if let Some(path) = project {
+                let raw = text(&path.join("pyproject.toml"))?;
+                let doc: toml::Table = toml::from_str(&raw)?;
+                let project = doc.get("project").context("project")?;
+                let deps = project
+                    .get("dependencies")
+                    .and_then(|x| x.as_array())
+                    .context("static dependencies")?;
+                for dep in deps {
+                    pins.push(dep.as_str().context("dependency")?.to_string());
+                }
+                report.checks.insert(
+                    "project".into(),
+                    "only project.dependencies, excluding optional, build and group dependencies"
+                        .into(),
+                );
+            }
+            // At most ten remote artifacts of 50 MiB each.
+            ensure!(!pins.is_empty() && pins.len() <= 10, "pin count");
+            // Check the entire list before the first public query.
+            let parsed = pins
+                .iter()
+                .map(|s| pin(s.trim()))
+                .collect::<Result<Vec<_>>>();
+            if let Ok(parsed) = parsed {
+                for (n, v) in parsed {
+                    if p.deny.contains(&n) {
+                        report.finding(
+                            Decision::Block,
+                            "policy.denied",
+                            &n,
+                            "denied distribution",
+                            "Remove the dependency.",
+                        );
+                        continue;
+                    }
+                    sources.advisory(&n, &v, &p, &mut report);
+                    if report.decision == Decision::Block {
+                        report
+                            .checks
+                            .insert(format!("artifact:{n}"), "skipped after block".into());
+                        continue;
+                    }
+                    match sources.public(&n, &v, &mut report) {
+                        Ok(w) => {
+                            if adg::add_wheel(&mut artifacts, w).is_err() {
+                                report.incomplete("inventory.limit", "request");
+                                break;
+                            }
+                        }
+                        Err(_) => report.incomplete("registry.unavailable-or-unsupported", &n),
+                    }
+                }
+            } else {
+                report.incomplete("request.unsupported", "use exact numeric pins only");
+            }
+        }
+        Command::Plan { lock } => match adg::lock::review(&lock, &mut report) {
+            Ok(wheels) => {
+                artifacts = wheels;
+                if lookup {
+                    for w in &artifacts {
+                        if p.deny.contains(&w.name) {
+                            continue;
+                        }
+                        sources.advisory(&w.name, &w.version, &p, &mut report);
+                    }
+                }
+            }
+            Err(_) => report.incomplete("lock.invalid-or-unavailable", "lock"),
+        },
+        #[cfg(feature = "mcp")]
+        Command::Serve { .. } => unreachable!(),
+        Command::Rules { .. }
+        | Command::Policy { .. }
+        | Command::Demo
+        | Command::Status
+        | Command::Doctor
+        | Command::Contribute { .. } => unreachable!(),
+    }
+    report.evaluate(&p, artifacts);
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        println!(
+            "{}  •  {} wheel(s)  •  inventory only, no installation authorization",
+            format!("{:?}", report.decision).to_uppercase(),
+            report.wheels.len()
+        );
+        if let Some(graph) = &report.graph {
+            println!("  Review input sha256:{}", graph.input_sha256);
+            for (parent, children) in &graph.edges {
+                for child in children {
+                    println!("  {parent} -> {child}");
+                }
+            }
+        }
+        for w in &report.wheels {
+            println!("  {}=={}  sha256:{}", w.name, w.version, w.sha256);
+        }
+        for f in &report.findings {
+            println!(
+                "  [{}] {} — {}\n    {}",
+                f.rule, f.subject, f.evidence, f.remedy
+            );
+        }
+        for (key, status) in &report.checks {
+            println!("  {key}: {status}");
+        }
+    }
+    Ok(report.decision.code())
+}
+fn main() -> ExitCode {
+    let args = Args::parse();
+    let json = args.json;
+    #[cfg(feature = "mcp")]
+    let json = json && !matches!(args.command, Command::Serve { .. });
+    match run(args) {
+        Ok(n) => ExitCode::from(n),
+        Err(_) => {
+            if json {
+                println!(
+                    "{{\"error\":\"invalid configuration or input\",\"install_authorized\":false}}"
+                );
+            }
+            eprintln!(
+                "Invalid configuration or input. Check policy, file permissions, cache and exact pins."
+            );
+            ExitCode::from(2)
+        }
+    }
+}

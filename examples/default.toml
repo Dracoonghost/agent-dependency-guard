@@ -1,0 +1,10 @@
+schema_version = 1
+require_advisories = true
+max_age_seconds = 86400
+shared = []
+deny = []
+
+# Local policy reservations, not verified publisher identities.
+[owners]
+anthropic = "anthropic"
+openai = "openai"

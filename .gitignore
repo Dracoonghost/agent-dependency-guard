@@ -1,0 +1,9 @@
+/target/
+*.whl
+.DS_Store
+__pycache__/
+
+# Local planning and project continuity
+/.private/
+/PROJECT_PLAN.md
+/AGENTS.md

@@ -1,0 +1,35 @@
+# Fictional examples. Nothing in this directory is enabled by default.
+schema_version = 1
+
+[[rules]]
+id = "ADG-PY-001"
+scope = "pypi"
+predicate = "import_prefix"
+value = "demo_sdk"
+confidence = "high"
+rationale = "The project reviews every new provider of this SDK."
+remedy = "Confirm which distribution should own this SDK."
+positive = "demo_sdk.client"
+negative = "demo_sdk_tools.client"
+
+[[rules]]
+id = "ADG-PY-002"
+scope = "pypi"
+predicate = "installed_path"
+value = "demo_shared/one.py"
+confidence = "medium"
+rationale = "A module in a shared namespace needs a maintainer check."
+remedy = "Check the expected package inventory."
+positive = "demo_shared/one.py"
+negative = "demo_shared/other.py"
+
+[[rules]]
+id = "ADG-PY-003"
+scope = "pypi"
+predicate = "distribution"
+value = "demo-helper"
+confidence = "high"
+rationale = "This dependency requires review under the project policy."
+remedy = "Trace the requesting dependency and confirm its origin."
+positive = "demo-helper"
+negative = "other-helper"
