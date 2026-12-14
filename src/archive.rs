@@ -27,6 +27,13 @@ fn large(d: &[u8], i: usize) -> usize {
 }
 
 pub fn read(data: &[u8]) -> Result<BTreeMap<String, Entry>> {
+    visit(data, |_, _| Ok(()))
+}
+
+pub(crate) fn visit(
+    data: &[u8],
+    mut visitor: impl FnMut(&str, &[u8]) -> Result<()>,
+) -> Result<BTreeMap<String, Entry>> {
     let started = Instant::now();
     ensure!((22..=MAX).contains(&data.len()), "archive size");
     let end = data.len() - 22;
@@ -125,6 +132,7 @@ pub fn read(data: &[u8]) -> Result<BTreeMap<String, Entry>> {
             bytes.len() == size && crc32fast::hash(bytes) as usize == large(h, 16),
             "entry mismatch"
         );
+        visitor(path, bytes)?;
         map.insert(
             path.to_owned(),
             Entry {

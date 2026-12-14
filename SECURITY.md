@@ -10,12 +10,14 @@ Run as an unprivileged user with a trusted executable, policy, clock, filesystem
 - The scanner checks supplied artifacts. It does not inspect installed distributions, runtime imports, target interpreter constraints, build environments or unrelated project files. A legitimate owner can publish compromised code. RECORD can be rewritten by a publisher. A trusted external lock matters.
 - HTTPS traffic is opt-in and scoped to pypi.org, files.pythonhosted.org and api.osv.dev. No redirects or environment proxies. The host resolver and TLS trust chain remain part of the trust boundary. No independent IP-level egress control. Live validation is limited to a fixed public smoke test. Metadata responses are capped at 4 MiB each. Network errors are never evidence of a clean result.
 - The cache is optional, plaintext, unbounded across runs and mutable by the current account. Checksums detect accidental corruption, not an attacker rewriting both bytes and digests. Delete the chosen cache directory to clear it. Do not share cache directories, use untrusted path ancestors or scan files that can change concurrently. File checks are not race-proof.
-- CLI reports and MCP snapshots are advisory. A peer with the same OS privileges can replace the scanner, change inputs or install outside the workflow. Never accept an agent-supplied report as authorization. No installation, exception, persistent approval or enforcement mechanism has been implemented.
+- CLI reports and MCP snapshots are advisory. A peer with the same OS privileges can replace the scanner, change inputs or install outside the workflow. Never accept an agent-supplied report as authorization. The optional [staging experiment](docs/staging.md) writes inactive files and mutable local receipts in an operator-controlled directory. It cannot authorize installation or enforce separation of users.
 
 - Trusted users may opt into a restricted rule pack. It can request review only. The validator never executes supplied code or loads a pack by directory discovery. Verify rule recommendations independently before sharing.
 - OSV pagination stops after eight pages per pin. Missing or malformed continuations preserve earlier findings and prevent a clean required check.
 
 ## Local tools and project inputs
+
+Discovery labels are hints. The [cross-ecosystem audit](docs/coverage.md) looks up listed names and versions only. A lock can omit dependencies, contain duplicate JSON fields or misrepresent package origins. Check the offline inventory before allowing any public queries. Never treat an advisory-only result as a full project check.
 
 Only use the Git HEAD comparison in a trusted checkout. For untrusted inputs, use two explicit paths with --before to avoid launching Git. A manifest comparison does not establish that a lock is current or complete. Never use --public for unknown or private projects.
 

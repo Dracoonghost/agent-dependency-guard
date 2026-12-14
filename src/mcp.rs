@@ -1,6 +1,6 @@
 //! One owner-selected offline review per process. Requests cannot select paths.
 use adg::{Policy, Report};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use rmcp::{
     ServerHandler, ServiceExt,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -57,12 +57,51 @@ pub fn serve(
         }
     }
     report.evaluate(policy, wheels);
-    let summary = serde_json::to_string(&serde_json::json!({
+    let summary = serde_json::json!({
     "snapshot":true,"decision":report.decision,"install_authorized":false,"scope":report.scope,
     "evaluated_at":report.evaluated_at,"policy_sha256":report.policy_sha256,
     "input_sha256":report.graph.as_ref().map(|g| &g.input_sha256),
     "checks":report.checks,"findings":report.findings
-    }))?;
+    });
+    serve_snapshot(summary)
+}
+// Preserve the full decision and input digest even for large monorepo inventories.
+fn encode(mut value: serde_json::Value) -> Result<String> {
+    let full = serde_json::to_string(&value)?;
+    if full.len() <= 65536 {
+        return Ok(full);
+    }
+    let map = value.as_object_mut().context("snapshot")?;
+    map.insert("summary_only".into(), true.into());
+    map.insert(
+        "notice".into(),
+        "Details omitted. Run the corresponding offline CLI check with --json for evidence.".into(),
+    );
+    if let Some(checks) = map.remove("checks") {
+        map.insert(
+            "check_count".into(),
+            checks.as_object().context("checks")?.len().into(),
+        );
+    }
+    for (key, n) in [("versions", 25), ("findings", 12)] {
+        if let Some(items) = map.get_mut(key) {
+            let items = items.as_array_mut().context("array")?;
+            let count = items.len();
+            if key == "findings" {
+                items.sort_by_key(|f| match f["decision"].as_str() {
+                    Some("BLOCK") => 0,
+                    Some("UNKNOWN") => 1,
+                    _ => 2,
+                });
+            }
+            items.truncate(n);
+            map.insert(format!("{key}_in_report"), count.into());
+        }
+    }
+    Ok(serde_json::to_string(&value)?)
+}
+pub fn serve_snapshot(value: serde_json::Value) -> Result<u8> {
+    let summary = encode(value)?;
     ensure!(summary.len() <= 65536, "response size");
     let handler = Snapshot {
         tool_router: Snapshot::tool_router(),
@@ -80,4 +119,24 @@ pub fn serve(
             service.waiting().await?;
             Ok(0)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn oversized_snapshot_preserves_decision_and_prioritizes_blocks() {
+        use serde_json::{Value, json};
+        let mut findings = vec![json!({"decision":"REVIEW","subject":"x".repeat(200)}); 400];
+        findings.push(json!({"decision":"BLOCK","subject":"last"}));
+        let input = json!({"checks":{},"input_sha256":"fixed","decision":"BLOCK","install_authorized":false,"versions":vec!["pkg";4000],"findings":findings});
+        let summary = super::encode(input).unwrap();
+        assert!(summary.len() <= 65536);
+        let out: Value = serde_json::from_str(&summary).unwrap();
+        assert_eq!(out["decision"], "BLOCK");
+        assert_eq!(out["input_sha256"], "fixed");
+        assert_eq!(out["findings"][0]["subject"], "last");
+        assert_eq!(out["summary_only"], true);
+        assert_eq!(out["versions_in_report"], 4000);
+        assert_eq!(out["install_authorized"], false);
+    }
 }
