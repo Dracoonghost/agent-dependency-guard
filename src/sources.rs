@@ -61,6 +61,7 @@ struct Cached {
     sha256: String,
 }
 pub struct Sources {
+    remaining: Option<std::cell::Cell<usize>>,
     client: Option<Client>,
     cache: Option<PathBuf>,
 }
@@ -100,7 +101,15 @@ impl Sources {
         } else {
             None
         };
-        Ok(Self { client, cache })
+        Ok(Self {
+            client,
+            cache,
+            remaining: None,
+        })
+    }
+    pub fn limit_requests(mut self, limit: usize) -> Self {
+        self.remaining = Some(std::cell::Cell::new(limit));
+        self
     }
     fn read(
         &self,
@@ -128,6 +137,9 @@ impl Sources {
                 return Err(Stale.into());
             }
         }
+        if let Some(left) = &self.remaining {
+            left.set(left.get().checked_sub(1).context("request limit")?);
+        }
         let data = fetch(self.client.as_ref().context("offline cache miss")?)?;
         ensure!(data.len() <= max, "limit");
         if let Some(file) = path {
@@ -143,13 +155,26 @@ impl Sources {
         Ok((data, now))
     }
     pub fn advisory(&self, n: &str, v: &str, p: &Policy, r: &mut Report) {
-        let key = format!("advisories:{n}=={v}");
+        self.lookup("PyPI", n, v, p, r)
+    }
+    pub fn lookup(&self, ecosystem: &str, n: &str, v: &str, p: &Policy, r: &mut Report) {
+        let key = if ecosystem == "PyPI" {
+            format!("advisories:{n}=={v}")
+        } else {
+            format!("advisories:{ecosystem}:{n}=={v}")
+        };
+        let subject = if ecosystem == "PyPI" {
+            n.to_owned()
+        } else {
+            format!("{n}@{v}")
+        };
         let mut next: Option<String> = None;
         let mut seen = std::collections::BTreeSet::new();
         let mut retrieved = r.evaluated_at;
         let mut records = 0;
         for index in 0..8 {
-            let mut body = serde_json::json!({"package":{"name":n,"ecosystem":"PyPI"},"version":v});
+            let mut body =
+                serde_json::json!({"package":{"name":n,"ecosystem":ecosystem},"version":v});
             let page_key = if let Some(token) = next.take() {
                 let part = format!("{key}:{retrieved}:{}", digest(token.as_bytes()));
                 body["page_token"] = token.into();
@@ -171,8 +196,8 @@ impl Sources {
                         response(res, JSON_MAX, true)
                     },
                 )
-                .and_then(|(b, t)| Ok((parse_page(&b)?, t)));
-            let (page, t) = match query {
+                .and_then(|(b, t)| Ok((parse_page(&b)?, t, digest(&b))));
+            let (page, t, hash) = match query {
                 Ok(value) => value,
                 Err(error) => {
                     let stale = error.is::<Stale>();
@@ -192,12 +217,14 @@ impl Sources {
                             } else {
                                 "advisory.unavailable"
                             },
-                            n,
+                            &subject,
                         );
                     }
                     return;
                 }
             };
+            r.checks
+                .insert(format!("evidence:{key}:{index}"), format!("{t}:{hash}"));
             retrieved = retrieved.min(t);
             records += page.vulns.len();
             for a in page.vulns {
@@ -223,7 +250,7 @@ impl Sources {
                     } else {
                         "advisory.vulnerability"
                     },
-                    n,
+                    &subject,
                     &a.id,
                     "Check the advisory and choose an unaffected release.",
                 );
@@ -251,7 +278,7 @@ impl Sources {
             }
         }
         r.checks.insert(key, "incomplete pagination".into());
-        r.incomplete("advisory.pagination", n);
+        r.incomplete("advisory.pagination", &subject);
     }
     pub fn public(&self, n: &str, v: &str, r: &mut Report) -> Result<wheel::Wheel> {
         ensure!(crate::canonical(n)? == n && wheel::valid_version(v), "pin");
@@ -343,6 +370,21 @@ fn parse_page(data: &[u8]) -> Result<Page> {
     );
     Ok(page)
 }
+fn accepted_type(ct: &str, json: bool) -> bool {
+    if json {
+        matches!(
+            ct,
+            "application/json" | "application/vnd.pypi.simple.v1+json"
+        )
+    } else {
+        // Some PyPI artifacts carry the storage provider's binary/octet-stream.
+        // Origin, filename, SHA-256 and wheel structure are checked independently.
+        matches!(
+            ct,
+            "application/octet-stream" | "binary/octet-stream" | "application/zip"
+        )
+    }
+}
 fn response(res: reqwest::blocking::Response, max: usize, json: bool) -> Result<Vec<u8>> {
     ensure!(
         res.status().as_u16() == 200 && res.content_length().is_none_or(|l| l <= max as u64),
@@ -356,17 +398,7 @@ fn response(res: reqwest::blocking::Response, max: usize, json: bool) -> Result<
         .split(';')
         .next()
         .unwrap_or("");
-    ensure!(
-        if json {
-            matches!(
-                ct,
-                "application/json" | "application/vnd.pypi.simple.v1+json"
-            )
-        } else {
-            matches!(ct, "application/octet-stream" | "application/zip")
-        },
-        "type"
-    );
+    ensure!(accepted_type(ct, json), "unexpected response type");
     let mut buf = Vec::new();
     res.take(max as u64 + 1).read_to_end(&mut buf)?;
     ensure!(buf.len() <= max, "size");
@@ -410,6 +442,13 @@ fn select(raw: &[u8], n: &str, v: &str) -> Result<File> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn artifact_media_types() {
+        assert!(accepted_type("binary/octet-stream", false));
+        assert!(!accepted_type("binary/octet-stream", true));
+        assert!(!accepted_type("text/html", false));
+        assert!(!accepted_type("application/json", false));
+    }
     #[test]
     fn pages() {
         assert!(parse_page(b"{}").unwrap().vulns.is_empty());

@@ -38,7 +38,7 @@ Contributions use the repository's Apache-2.0 license. Keep one logical change p
 
 ## Development
 
-Python 3.10+ is needed only for the development scripts. Rebuild the embedded demo data with `python3 examples/bundle_demo.py` after editing its synthetic inputs.
+Python 3.10+ is used for development scripts and optional resolver checks. Rebuild the embedded demo data with `python3 examples/bundle_demo.py` after editing its synthetic inputs.
 
 ```sh
 cargo fmt --check
@@ -49,7 +49,11 @@ python3 tests/test_cli.py
 python3 tests/test_onboarding.py
 python3 tests/test_review.py
 python3 tests/test_targets.py
+python3 tests/test_projects.py
+python3 tests/test_resolver.py
 python3 tests/test_mcp.py
 cargo build --locked --release
 python3 tests/bench.py
 ```
+
+For the complete resolver suite, set ADG_TEST_PIP_WHEEL to the pinned local tool described in [project review](docs/projects.md). Without it four optional tests skip. The separate registry workflow performs the public lookup and offline replay on relevant pushes. It does not run on pull_request events.

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dependency review · ADG</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7f8;color:#152d33;font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{background:#102c32;color:white}header>div,main{width:min(1100px,92%);margin:auto}
+header>div,.bar,.line,.controls,.brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header>div,.bar,.line{justify-content:space-between}header>div{min-height:72px;padding:14px 0}.brand{font-weight:650;font-size:17px}
+header small{color:#adf1d2;letter-spacing:.08em}main{padding:32px 0 50px}h1,h2,p{margin:0}
+h1{font-size:clamp(27px,4vw,39px);letter-spacing:-.04em;line-height:1.2}h2{font-size:18px;letter-spacing:-.02em}
+.muted,small{color:#516a70}small{font-size:13px}.muted{margin-top:5px}
+button,input,select{font:inherit;color:inherit;background:white;border:1px solid #cad8d9;border-radius:9px;padding:9px 14px;max-width:100%}
+button,select{cursor:pointer}button:hover{background:#edf6f3}button[aria-pressed=true]{background:#165947;color:white;border-color:#165947}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #398dba;outline-offset:3px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:24px 0}
+.card,section{background:white;border:1px solid #dde6e6;border-radius:14px;padding:20px;min-width:0}
+.card b{display:block;font-size:30px;letter-spacing:-.035em}.card small{font-size:14px}
+section{margin-top:16px}.line{margin-bottom:14px}.badge{font:700 12px/1.5 ui-monospace,monospace;border-radius:6px;padding:4px 9px;background:#eef2f5;color:#39596b}
+.BLOCK{background:#ffe9e5;color:#9f3024}.ALLOW{background:#ddf7eb;color:#156148}.REVIEW{background:#fff2d5;color:#885204}.UNKNOWN{background:#eaf0ff;color:#324c94}
+.banner{background:#e1f2ed;border-left:4px solid #268a70;padding:14px 18px;border-radius:7px;margin:20px 0}
+.finding{margin-top:14px;border-top:1px solid #e2e9e9;padding:16px 0 0;overflow-wrap:anywhere}.finding strong{margin-left:9px}
+.finding p{margin-top:6px}.finding code{display:inline-block;margin-top:6px;color:#526769}
+code{font-size:13px;overflow-wrap:anywhere}.scroll{max-height:460px;overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}
+td,th{padding:11px 10px;overflow-wrap:anywhere;border-bottom:1px solid #edf1f1}td:first-child{width:60%}th{font-size:13px;color:#597177;background:#f7f9fa;position:sticky;top:0}
+[hidden]{display:none!important}footer{padding-top:24px;color:#516a70;font-size:13px}.controls{gap:8px}.notes{margin:10px 0}
+@media(max-width:640px){.stats{gap:6px}.card{padding:12px 8px}.card b{font-size:23px}.card small{font-size:12px}section{padding:14px}header small{font-size:11px}.bar{gap:16px}input,select{width:100%}.controls{width:100%}}
+@media print{button,input,select{display:none}.scroll{max-height:none;overflow:visible}.finding{break-inside:avoid}body{background:white}}
+</style></head>
+<body>
+<header><div><div class="brand"><svg width="31" height="35" viewBox="0 0 32 36" aria-hidden="true"><path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" fill="#85e0bc"/><path d="m9 17 5 5 9-11" fill="none" stroke="#123e36" stroke-width="3"/></svg>Agent Dependency Guard</div><small>● &nbsp; OFFLINE SNAPSHOT</small></div></header>
+<main>
+<div class="bar"><div><h1>Dependency review</h1><p class="muted" id="stamp"></p></div>
+<div class="controls"><button id="project">My project</button><button id="demo">Try demo</button><button id="print">Print</button></div></div>
+<noscript>Enable JavaScript to view this offline report, or use the ADG command line.</noscript>
+<div id="message" class="banner"></div>
+<div id="empty" hidden><h2>No compatible dependency files found</h2><p class="notes">Run <code>adg ui</code> in the directory containing your lockfile or Python manifest. Try the demo to explore three fictional packages.</p></div>
+<div id="content">
+<div class="bar"><label for="source"><b>Review input</b></label><select id="source"></select></div>
+<p class="muted" id="scope"></p>
+<div class="stats"><div class="card"><small>Dependencies</small><b id="count"></b></div><div class="card"><small>Findings</small><b id="total"></b></div><div class="card"><small>Blocks</small><b id="blocks"></b></div></div>
+<section><div class="line"><h2>What needs attention</h2><span class="badge" id="decision"></span></div><p id="hint"></p><div id="findings"></div></section>
+<section><div class="line"><h2>Dependency inventory</h2><input type="search" id="search" aria-label="Filter dependencies" placeholder="Filter by name or version"></div>
+<p id="shown" class="muted" aria-live="polite"></p><div class="scroll"><table><thead><tr><th>Package</th><th>Version or constraint</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+</div>
+<footer id="details"></footer><footer>No installation is authorized. Rerun ADG to refresh this snapshot. Reports can contain private dependency names.</footer>
+</main>
+<script id="data" type="application/octet-stream">__ADG_DATA__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const data=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(el('data').textContent),c=>c.charCodeAt(0))));
+const node=(tag,value,cls)=>{const n=document.createElement(tag);n.textContent=value;if(cls)n.className=cls;return n};
+let active=[],demoMode=false;
+el('stamp').textContent='ADG '+data.version+' · '+new Date(data.at*1000).toLocaleString();
+el('print').onclick=()=>window.print();
+el('project').hidden=data.demoOnly;
+function filter(){
+ const r=active[el('source').selectedIndex],q=el('search').value.toLowerCase().trim();
+ const rows=r.versions.filter(pair=>pair.join(' ').toLowerCase().includes(q));
+ el('shown').textContent=rows.length+' of '+r.versions.length+' entries';
+ const frag=document.createDocumentFragment();
+ for(const [name,v] of rows){const tr=node('tr','');tr.append(node('td',name),node('td',v||'Unpinned'));frag.append(tr)}
+ el('rows').replaceChildren(frag);
+}
+function show(){
+ const r=active[el('source').selectedIndex],fs=r.findings;
+ el('scope').textContent=r.ecosystem+' · '+r.scope.replaceAll('-',' ')+(r.wheels!==undefined?' · '+r.wheels+' wheels inspected':'');
+ el('count').textContent=r.versions.length;el('total').textContent=fs.length;el('blocks').textContent=fs.filter(f=>f.decision==='BLOCK').length;
+ el('decision').textContent=r.decision;el('decision').className='badge '+r.decision;
+ el('hint').textContent=({BLOCK:'Stop and review the blocked dependency before proceeding.',UNKNOWN:'Evidence is incomplete. Review the missing checks below.',ALLOW:'The evaluated checks passed within this scope. Other risks may remain.',REVIEW:'Review the evidence before proceeding.'})[r.decision];
+ const findings=el('findings');findings.replaceChildren();
+ for(const f of fs){
+  const div=node('div','','finding');div.append(node('span',f.decision,'badge '+f.decision),node('strong',f.subject),node('p',f.evidence),node('p',f.remedy,'muted'),node('code',f.rule));
+  findings.append(div)
+ }
+ if(r.graph)for(const [from,to] of Object.entries(r.graph.edges))for(const dep of to)findings.append(node('p',from+' → '+dep,'notes'));
+ el('search').value='';filter()
+}
+function selectMode(isDemo){
+ demoMode=isDemo;active=isDemo?data.demo:data.reports;
+ el('demo').setAttribute('aria-pressed',isDemo);el('project').setAttribute('aria-pressed',!isDemo);
+ el('message').textContent=isDemo?'Demo · Fictional wheels show how an unexpected dependency can supply a protected import. No advisory queries were made.':
+ (data.cache?'Using local evidence only.':'No advisory cache selected. Missing evidence remains UNKNOWN.')+' Each input has its own decision. No network requests were made.';
+ el('empty').hidden=active.length>0;el('content').hidden=!active.length;
+ el('details').textContent=isDemo?'Example data only.':data.items.map(item=>item.stack+' · '+item.scope).join('   /   ');
+ if(!active.length)return;
+ el('source').replaceChildren(...active.map(r=>node('option',r.manifest+' · '+r.decision)));
+ const index=active.findIndex(r=>r.decision==='BLOCK');el('source').selectedIndex=index<0?0:index;show()
+}
+el('demo').onclick=()=>selectMode(true);el('project').onclick=()=>selectMode(false);
+el('source').onchange=show;el('search').oninput=filter;
+selectMode(data.demoOnly);
+</script></body></html>

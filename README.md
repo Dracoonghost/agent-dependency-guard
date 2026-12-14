@@ -1,28 +1,44 @@
 # Agent Dependency Guard
 
-**See which Python packages supply your imports before you install them.** ADG inspects wheels and dependency graphs locally, without running package code. Use it from a terminal, in CI, or through a read-only MCP tool for coding agents.
+**Which dependency put that file in your Python import path?** ADG shows which Python wheels supply an import and checks locked versions across JavaScript, TypeScript, Java, Kotlin, Ruby, Rust, Go, PHP and .NET. Start offline, with no account or API key.
 
-[Quickstart](#quickstart) · [CLI reference](docs/cli.md) · [MCP setup](docs/cli.md#read-only-mcp) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md)
+[18-second demo](docs/assets/demo.mp4) · [Quickstart](#quickstart) · [Test results](docs/validation.md) · [Stack coverage](docs/coverage.md) · [CLI reference](docs/cli.md) · [MCP setup](docs/cli.md#read-only-mcp) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ![Sample dependency graph. ADG blocks demo-helper because only demo-sdk is allowed to supply files under demo_sdk.](docs/assets/ownership.svg)
 
 In this example, the app never asks for a second SDK. A dependency brings in a file under a reserved import name. ADG spots the conflict from the wheel contents, even when no advisory is available and the expected owner is absent.
 
-> **Scanner preview · 0.1.0-alpha.4**
+> **Scanner preview · 0.2.0-alpha.4**
 >
 > A block is a finding and a nonzero exit code. ADG does not intercept pip, approve an installation or prevent another process from installing software.
 
 ## Quickstart
 
-Install from the repository with [Rust and Cargo](https://rustup.rs/) 1.94 or newer. This builds the CLI with MCP support. The initial build downloads Rust crates unless they are already cached.
+Install from Terminal on macOS or Linux with [Rust and Cargo](https://rustup.rs/) 1.94 or newer. This builds the preview locally, with no ZIP or GitHub sign-in.
 
 ```sh
-cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --locked --features mcp agent-dependency-guard
-adg demo
-adg doctor
+cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --rev 99671cf54849f7fc8f345acfc3fd59e815953936 --locked --features mcp agent-dependency-guard
 ```
 
-Already cloned the repository? Run `cargo install --path . --locked --features mcp` instead.
+**Try the offline example** with `adg ui --demo`. Select the BLOCK result to see which dependency supplied the unexpected file. Then open your own report from a project directory.
+
+```sh
+adg ui
+```
+
+For a terminal-only example, run `adg demo`. The browser report is a local snapshot with searchable dependencies, findings and suggested actions. It makes no network requests. Rerun the command after changing your dependencies.
+
+[Installation options and troubleshooting](docs/install.md) · The optional prebuilt Mac preview is unsigned. If macOS blocks it, leave system protections enabled and use the local build above.
+
+| If you have | Start with | Result |
+|---|---|---|
+| A Python project | `adg scan .` | Dependency declarations and coverage gaps |
+| npm, pnpm, Yarn Classic, Gradle, Maven, Ruby, Rust, Go, PHP or .NET | `adg audit Cargo.lock` using your own lock filename | Version inventory and any available advisory evidence |
+| An unfamiliar repository | `adg init` | Suggested commands and framework hints |
+
+**Use an agent?** Run `adg connect codex --audit Cargo.lock` to print offline settings for this checkout. Substitute `claude`, `cursor` or `gemini` and the file from your own project. [Agent setup](docs/cli.md#read-only-mcp) leaves your settings untouched.
+
+**UNKNOWN on the first audit is expected** without advisory evidence. [Check supported files and how to use OSV](docs/coverage.md) before sharing any package names. Framework and service hints are informational.
 
 The demo uses five fictional wheels and a temporary directory. It needs no Python installation, account, API key or internet connection. It exits successfully when all three expected outcomes match.
 
@@ -31,6 +47,18 @@ The demo uses five fictional wheels and a temporary directory. It needs no Pytho
 | Trusted owner | **ALLOW** | The expected distribution supplies the SDK. |
 | Unexpected provider | **BLOCK** | A transitive dependency adds a file under the protected name. |
 | Shared namespace | **ALLOW** | Two packages contribute separate modules to an explicitly shared namespace. |
+
+## Review your project
+
+```sh
+adg scan .
+adg diff
+adg scan . --wheelhouse ./wheels --json
+```
+
+Discover a supported uv.lock, poetry.lock, requirements.txt or pyproject.toml. Compare declarations and pure-wheel hashes against Git HEAD or use `adg diff --before ./old ./new`. Unpinned dependencies, missing wheels and unavailable mandatory advisory data return UNKNOWN unless blocked. The inventory covers one selected manifest.
+
+See [project review and offline resolution](docs/projects.md) for supported formats, limits and the experimental `adg resolve` command. The resolver uses an explicitly supplied, hash-pinned pip tool and pre-inspected local wheels.
 
 ## Review a dependency
 
@@ -51,7 +79,7 @@ adg --public --cache "$HOME/.adg-cache" scan 'requests==2.32.4'
 adg --offline --cache "$HOME/.adg-cache" scan 'requests==2.32.4'
 ```
 
-This is an example pin, not a version recommendation. Public mode sends names and versions to OSV and uses PyPI for artifact lookups. **Keep private dependencies offline.** No telemetry or ADG account is required. Live responses still need independent validation for this preview.
+This is an example pin, not a version recommendation. Public mode sends names and versions to OSV and uses PyPI for artifact lookups. **Keep private dependencies offline.** No telemetry or ADG account is required. The [registry smoke test](.github/workflows/registry.yml) checks one fixed public package and its offline replay. It does not establish complete advisory coverage.
 
 ### Trace the dependency graph
 
@@ -59,7 +87,7 @@ This is an example pin, not a version recommendation. Public mode sends names an
 adg plan review.json --json
 ```
 
-Use an [ADG lock](docs/targets.md) with exact local wheel hashes. ADG checks the selected versions, active extras and supported Python and platform markers. The report identifies the parent dependency and any missing or incompatible wheel. ADG does not resolve versions or perform the install.
+Use an [ADG lock](docs/targets.md) with exact local wheel hashes. ADG checks the selected versions, active extras and supported Python and platform markers. The report identifies the parent dependency and any missing or incompatible wheel. The plan command does not choose versions or perform an installation.
 
 ## Understand the result
 

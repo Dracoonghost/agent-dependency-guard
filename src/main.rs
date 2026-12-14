@@ -1,9 +1,14 @@
 #![forbid(unsafe_code)]
+#[cfg(feature = "mcp")]
+mod connect;
 mod contribute;
 mod demo;
 mod diagnostics;
+mod locks;
 #[cfg(feature = "mcp")]
 mod mcp;
+mod ui;
+mod workspace;
 use adg::{Decision, Policy, Report, bounded, lock::pin, sources::Sources};
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
@@ -16,7 +21,7 @@ use std::{
 #[derive(Parser)]
 #[command(
     version,
-    about = "Review Python wheel inventories. Never installs packages."
+    about = "Discover projects, audit locked versions and review Python wheels offline by default."
 )]
 struct Args {
     #[command(subcommand)]
@@ -41,6 +46,32 @@ struct Args {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Open an offline report in the browser. Use --output to save without opening.
+    Ui {
+        /// Project directory, supported manifest or ADG JSON lock.
+        path: Option<PathBuf>,
+        /// Explore three fictional dependency reviews.
+        #[arg(long, conflicts_with = "path")]
+        demo: bool,
+        /// Save as a new .html file instead of opening a browser.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+    /// Experimental offline preparation of a separate, inactive Python tree.
+    #[cfg(all(unix, feature = "staging"))]
+    Stage {
+        #[arg(long)]
+        vault: PathBuf,
+        #[command(subcommand)]
+        action: StageAction,
+    },
+    /// Detect project files offline and suggest commands without changing anything.
+    Init {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+    },
+    /// List locked versions. Query OSV only with explicit --public.
+    Audit { path: Option<PathBuf> },
     /// Check a rule pack and its fixtures without activating it.
     Rules {
         #[command(subcommand)]
@@ -62,9 +93,29 @@ enum Command {
         #[arg(required = true)]
         wheels: Vec<PathBuf>,
     },
-    /// Review exact public distribution==version pins, or cached copies.
+    /// Resolve a numeric requirement against a local wheel directory, without installing.
+    Resolve {
+        requirement: String,
+        #[arg(long)]
+        wheelhouse: PathBuf,
+        #[arg(long)]
+        python: PathBuf,
+        #[arg(long)]
+        pip_wheel: PathBuf,
+    },
+    /// Compare two manifests or the working tree against Git HEAD.
+    Diff {
+        #[arg(long)]
+        before: Option<PathBuf>,
+        #[arg(default_value = ".")]
+        path: PathBuf,
+    },
+    /// Inspect a Python project, a supported manifest, or exact package pins.
     Scan {
         pins: Vec<String>,
+        /// Read local pure wheels for an explicitly selected project.
+        #[arg(long)]
+        wheelhouse: Option<PathBuf>,
         #[arg(long)]
         requirements: Option<PathBuf>,
         #[arg(long)]
@@ -75,13 +126,36 @@ enum Command {
     /// Serve one offline lock review over MCP stdio. Restart to refresh.
     #[cfg(feature = "mcp")]
     Serve {
-        #[arg(long)]
-        lock: PathBuf,
+        #[command(flatten)]
+        input: connect::Input,
+    },
+    /// Print an offline MCP configuration without changing client settings.
+    #[cfg(feature = "mcp")]
+    Connect {
+        #[arg(value_enum)]
+        client: connect::Client,
+        #[command(flatten)]
+        input: connect::Input,
     },
     /// Validate a policy without scanning.
     Policy {
         #[command(subcommand)]
         action: PolicyAction,
+    },
+}
+#[derive(Subcommand)]
+#[cfg(all(unix, feature = "staging"))]
+enum StageAction {
+    Review,
+    Approve {
+        digest: String,
+    },
+    Prepare {
+        receipt: String,
+    },
+    /// Recheck a prepared tree and its evidence without modifying its files.
+    Verify {
+        receipt: String,
     },
 }
 #[derive(Subcommand)]
@@ -95,7 +169,86 @@ enum PolicyAction {
 fn text(path: &std::path::Path) -> Result<String> {
     Ok(String::from_utf8(bounded(path, 256 * 1024)?)?)
 }
+fn is_project_input(pins: &[String]) -> bool {
+    let [value] = pins else { return false };
+    let path = std::path::Path::new(value);
+    !value.contains("==")
+        && (path.is_dir() || adg::project::FILES.iter().any(|name| path.ends_with(name)))
+}
 fn run(args: Args) -> Result<u8> {
+    if let Command::Ui { path, demo, output } = args.command {
+        if args.public
+            || args.json
+            || args.policy.is_some()
+            || args.rules.is_some()
+            || (demo && args.cache.is_some())
+        {
+            eprintln!(
+                "The browser report uses the built-in policy offline. Use --output FILE.html or run a CLI scan for other options."
+            );
+            return Ok(2);
+        }
+        return ui::run(path, demo, output, args.cache);
+    }
+    #[cfg(all(unix, feature = "staging"))]
+    if let Command::Stage { vault, action } = args.command {
+        ensure!(
+            !args.public && args.cache.is_none() && args.policy.is_none() && args.rules.is_none(),
+            "isolated staging"
+        );
+        let result = match action {
+            StageAction::Review => adg::staging::review(&vault),
+            StageAction::Approve { digest } => adg::staging::approve(&vault, &digest),
+            StageAction::Verify { receipt } => adg::staging::recheck(&vault, &receipt),
+            StageAction::Prepare { receipt } => adg::staging::prepare(&vault, &receipt),
+        };
+        match result {
+            Ok(value) => {
+                println!("{}", serde_json::to_string_pretty(&value)?);
+                return Ok(0);
+            }
+            Err(_) => {
+                if args.json {
+                    println!(r#"{{"error":"staging refused","install_authorized":false}}"#)
+                }
+                eprintln!(
+                    "Staging refused. Check the private vault, lock target, current evidence and receipt. Review again before retrying."
+                );
+                return Ok(2);
+            }
+        }
+    }
+    if let Command::Init { ref path } = args.command {
+        ensure!(
+            !args.public && args.cache.is_none() && args.policy.is_none() && args.rules.is_none(),
+            "discovery only"
+        );
+        return workspace::init(path, args.json);
+    }
+    if let Command::Audit { ref path } = args.command {
+        ensure!(
+            args.policy.is_none() && args.rules.is_none(),
+            "advisories only"
+        );
+        let selected = match path {
+            Some(p) => p.clone(),
+            None if !args.public => workspace::single_lock()?,
+            None => {
+                eprintln!(
+                    "For public lookups, first review the offline inventory and specify a lock filename."
+                );
+                anyhow::bail!("explicit path required")
+            }
+        };
+        let result = workspace::audit(&selected, args.public, args.cache, args.json);
+        if result.is_err() && !args.json {
+            eprintln!(
+                "Cannot audit this lock. Run adg init to see formats. Check registry sources, exact versions, supported lock schema and private cache permissions."
+            );
+            return Ok(2);
+        }
+        return result;
+    }
     if let Command::Rules {
         action: RuleAction::Validate { ref file },
     } = args.command
@@ -144,6 +297,50 @@ fn run(args: Args) -> Result<u8> {
         }
         return demo::run(args.json);
     }
+    if let Command::Diff {
+        ref before,
+        ref path,
+    } = args.command
+    {
+        ensure!(
+            !args.public && args.policy.is_none() && args.cache.is_none() && args.rules.is_none(),
+            "diff is offline"
+        );
+        if let Ok(code) = adg::project::diff(before.as_deref(), path, args.json) {
+            return Ok(code);
+        }
+        if args.json {
+            println!(
+                "{}",
+                serde_json::json!({"schema_version":1,"scope":"declaration-diff","error":"unsupported or unavailable inputs","install_authorized":false})
+            );
+        } else {
+            eprintln!(
+                "Cannot compare these manifests. Use adg diff --before OLD NEW with supported files or directories."
+            );
+        }
+        return Ok(2);
+    }
+    #[cfg(feature = "mcp")]
+    if let Command::Connect { client, input } = args.command {
+        ensure!(
+            !args.public && args.policy.is_none() && args.rules.is_none(),
+            "offline built-in policy"
+        );
+        return connect::render(client, input, args.cache, args.json);
+    }
+    #[cfg(feature = "mcp")]
+    if let Command::Serve { ref input } = args.command
+        && let Some(path) = &input.audit
+    {
+        ensure!(
+            !args.public && !args.json && args.policy.is_none() && args.rules.is_none(),
+            "offline advisory scope"
+        );
+        let (_, mut value) = workspace::review(path, false, args.cache)?;
+        value["snapshot"] = true.into();
+        return mcp::serve_snapshot(value);
+    }
     let custom = args.policy.is_some();
     let mut p = Policy::parse(&match args.policy {
         Some(path) => text(&path)?,
@@ -172,14 +369,50 @@ fn run(args: Args) -> Result<u8> {
     }
     let mut report = Report::new(&p, SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs());
     #[cfg(feature = "mcp")]
-    if let Command::Serve { ref lock } = args.command {
+    if let Command::Serve { ref input } = args.command {
         ensure!(!args.public && !args.json, "stdio requires offline mode");
-        return mcp::serve(lock, &p, report, args.cache);
+        return mcp::serve(
+            input.lock.as_deref().context("lock")?,
+            &p,
+            report,
+            args.cache,
+        );
     }
+    ensure!(
+        !matches!(args.command, Command::Resolve { .. }) || !args.public,
+        "local resolution only"
+    );
     let mut artifacts = Vec::new();
     let lookup = args.public || args.cache.is_some();
     let sources = Sources::new(args.public, args.cache)?;
     match args.command {
+        Command::Resolve {
+            requirement,
+            wheelhouse,
+            python,
+            pip_wheel,
+        } => {
+            report.scope = "local-resolution-only";
+            match adg::resolve::review(&requirement, &wheelhouse, &python, &pip_wheel, &mut report) {
+                Ok(wheels) => {
+                    if lookup {
+                        for w in &wheels {
+                            if !p.deny.contains(&w.name) {
+                                sources.advisory(&w.name, &w.version, &p, &mut report);
+                            }
+                        }
+                    }
+                    artifacts = wheels;
+                }
+                Err(_) => report.finding(
+                    Decision::Unknown,
+                    "resolver.incomplete",
+                    "local wheelhouse",
+                    "Could not verify an offline resolution",
+                    "Check the trusted Python path, pinned pip wheel, supported requirements and complete local wheel set.",
+                ),
+            }
+        }
         Command::Inspect { wheels } => {
             ensure!(wheels.len() <= 100, "too many files");
             let mut size = 0u64;
@@ -206,7 +439,38 @@ fn run(args: Args) -> Result<u8> {
             }
         }
         Command::Scan {
+            ref pins,
+            requirements: None,
+            project: None,
+            ref wheelhouse,
+        } if is_project_input(pins) => {
+            match adg::project::scan(
+                std::path::Path::new(&pins[0]),
+                wheelhouse.as_deref(),
+                &sources,
+                lookup,
+                &p,
+                &mut report,
+            ) {
+                Ok(w) => artifacts = w,
+                Err(_) => report.finding(
+                    Decision::Unknown,
+                    "project.unsupported",
+                    "project",
+                    "Ambiguous, unsupported or invalid manifest or wheelhouse",
+                    "Select one supported uv.lock, poetry.lock, requirements.txt or pyproject.toml explicitly.",
+                ),
+            }
+        }
+        Command::Scan {
+            wheelhouse: Some(_),
+            ..
+        } => {
+            anyhow::bail!("use --wheelhouse with a project path")
+        }
+        Command::Scan {
             mut pins,
+            wheelhouse: None,
             requirements,
             project,
         } => {
@@ -291,8 +555,14 @@ fn run(args: Args) -> Result<u8> {
             Err(_) => report.incomplete("lock.invalid-or-unavailable", "lock"),
         },
         #[cfg(feature = "mcp")]
-        Command::Serve { .. } => unreachable!(),
-        Command::Rules { .. }
+        Command::Serve { .. } | Command::Connect { .. } => unreachable!(),
+        #[cfg(all(unix, feature = "staging"))]
+        Command::Stage { .. } => unreachable!(),
+        Command::Ui { .. }
+        | Command::Init { .. }
+        | Command::Audit { .. }
+        | Command::Diff { .. }
+        | Command::Rules { .. }
         | Command::Policy { .. }
         | Command::Demo
         | Command::Status
@@ -308,6 +578,15 @@ fn run(args: Args) -> Result<u8> {
             format!("{:?}", report.decision).to_uppercase(),
             report.wheels.len()
         );
+        if let Some(inv) = &report.project {
+            println!("  {} · {} declarations", inv.manifest, inv.packages.len());
+            for (n, item) in inv.packages.iter().take(30) {
+                println!("    {n}{}", item.requirement);
+            }
+            if inv.packages.len() > 30 {
+                println!("    Remaining declarations are available with --json.");
+            }
+        }
         if let Some(graph) = &report.graph {
             println!("  Review input sha256:{}", graph.input_sha256);
             for (parent, children) in &graph.edges {
@@ -332,7 +611,11 @@ fn run(args: Args) -> Result<u8> {
     Ok(report.decision.code())
 }
 fn main() -> ExitCode {
-    let args = Args::parse();
+    let args = if std::env::args_os().len() == 1 {
+        Args::parse_from(["adg", "init"])
+    } else {
+        Args::parse()
+    };
     let json = args.json;
     #[cfg(feature = "mcp")]
     let json = json && !matches!(args.command, Command::Serve { .. });

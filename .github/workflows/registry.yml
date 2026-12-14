@@ -1,0 +1,36 @@
+name: Registry smoke test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/registry.yml"
+      - "tests/live_registry.py"
+      - "tests/live_projects.py"
+      - "tests/live_ecosystems.py"
+      - "src/locks.rs"
+      - "src/workspace.rs"
+      - "src/sources.rs"
+      - "src/project.rs"
+      - "src/resolve.rs"
+      - "tests/test_resolver.py"
+      - "tests/resolver-tool.txt"
+permissions:
+  contents: read
+jobs:
+  public-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: cargo build --locked
+      - run: python3 tests/live_registry.py
+      - run: python3 tests/live_ecosystems.py
+
+      - name: Fetch the pinned pip tool without installing it
+        run: |
+          python3 -m pip download --disable-pip-version-check --no-deps --only-binary=:all: --require-hashes -r tests/resolver-tool.txt -d "$RUNNER_TEMP/tool"
+      - name: Verify isolated dry runs on synthetic wheels
+        run: ADG_TEST_PIP_WHEEL="$RUNNER_TEMP/tool/pip-26.2.1-py3-none-any.whl" python3 tests/test_resolver.py
+      - run: python3 tests/live_projects.py

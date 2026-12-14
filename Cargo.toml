@@ -1,6 +1,6 @@
 [package]
 name = "agent-dependency-guard"
-version = "0.1.0-alpha.4"
+version = "0.2.0-alpha.4"
 edition = "2024"
 rust-version = "1.94"
 license = "Apache-2.0"
@@ -29,6 +29,7 @@ reqwest = {version="0.12",default-features=false,features=["blocking","rustls-tl
 
 [features]
 default = []
+staging = []
 mcp = ["dep:rmcp", "dep:tokio"]
 
 [dependencies.rmcp]
@@ -40,3 +41,7 @@ features = ["transport-io"]
 version = "1"
 optional = true
 features = ["rt-multi-thread"]
+
+# Keep repeated executable digest checks affordable in staging tests.
+[profile.dev.package.sha2]
+opt-level = 3
