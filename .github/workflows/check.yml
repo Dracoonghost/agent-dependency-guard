@@ -21,6 +21,7 @@ jobs:
       - run: cargo test --locked --all-features
       - run: cargo build --locked
       - run: python3 tests/test_cli.py
+      - run: python3 tests/test_accuracy.py
       - run: python3 tests/test_onboarding.py
       - run: python3 tests/test_review.py
       - run: python3 tests/test_targets.py
