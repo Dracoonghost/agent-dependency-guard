@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0-alpha.5 · Manual testing release
+
+- Try the three ownership cases from a standalone, offline HTML demo without installing the CLI.
+- Download a single flat ZIP for Apple silicon or Linux x86-64 with published SHA-256 checksums. The Mac build has no Developer ID signature or notarization.
+- Install the tagged source with Cargo and follow the README checks for your first local report.
+- Scanner behavior and policy defaults are unchanged from alpha.4.
+
 ## 0.2.0-alpha.4 · Installation and browser preview
 
 - Build from Git in one Cargo command. Unpack a CI preview only once.

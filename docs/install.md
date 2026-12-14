@@ -5,22 +5,57 @@
 With [Rust and Cargo](https://rustup.rs/) 1.94 or newer, run this in Terminal from any directory. Cargo fetches the public preview and builds ADG on your computer. You need internet access for the first build. No GitHub account, downloaded executable, administrator privileges or archive extraction is required.
 
 ```sh
-cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --rev 99671cf54849f7fc8f345acfc3fd59e815953936 --locked --features mcp agent-dependency-guard
+cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --tag v0.2.0-alpha.5 --locked --features mcp agent-dependency-guard
 ```
 
-This command pins a reviewed preview commit. From an existing checkout, use `cargo install --path . --locked --features mcp` instead.
+This command selects the v0.2.0-alpha.5 tag. From an existing checkout, use `cargo install --path . --locked --features mcp` instead.
 
 Run `adg ui --demo` for a local example. Run `adg ui` in a project directory for an offline inventory. If Cargo's installation directory is missing from PATH, try `"$HOME/.cargo/bin/adg" ui --demo` with the default Cargo settings. Use `cargo uninstall agent-dependency-guard` to remove the Cargo installation.
 
-**If macOS reports an unverified developer**, leave system protections on. The temporary CI binaries have no Developer ID signature or Apple notarization. Use the source command above. There is no trusted, double-clickable Mac installer in this preview.
+**If macOS reports an unverified developer**, leave system protections on. The prebuilt Mac binaries have no Developer ID signature or Apple notarization. Use the source command above. There is no trusted, double-clickable Mac installer in this preview.
 
-## Without a Rust installation
+## Prebuilt downloads
 
-From a trusted Git checkout with an authenticated GitHub CLI, run `sh packaging/install-preview.sh`. It selects the upstream Check push run for that exact commit, downloads the matching build, compares the binary with the build log and uses your checkout's installer. No older build is substituted. This is an optional preview path, subject to OS security checks. GitHub hosts both the artifact and its log. A checksum cannot authenticate a publisher.
+The [v0.2.0-alpha.5 release](https://github.com/Dracoonghost/agent-dependency-guard/releases/tag/v0.2.0-alpha.5) includes a ZIP for each tested platform. GitHub's two **Source code** archives contain the Rust project and require a build. The standalone [interactive demo](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.5/adg-demo.html) runs locally in a browser and only displays example data.
 
-To inspect the files manually, use a successful [Check run](https://github.com/Dracoonghost/agent-dependency-guard/actions/workflows/check.yml) for a reviewed commit. Select adg-macOS-ARM64 for Apple silicon or adg-Linux-X64 for Ubuntu 24.04 x86-64. Artifacts expire after 14 days. Extract the ZIP once. Match the hashes for adg and install.sh with the stable job's build log. Stop on any mismatch. From the extracted directory, run `sh install.sh`. The offline installer checks the executable and runs a diagnostic before placing it in ~/.local/bin. Existing installations and shell startup files stay untouched.
+| Computer | CLI download |
+|---|---|
+| Apple silicon Mac, tested on macOS 15 | [adg-macOS-ARM64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.5/adg-macOS-ARM64.zip) |
+| Linux x86-64, tested on Ubuntu 24.04 | [adg-Linux-X64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.5/adg-Linux-X64.zip) |
 
-Run `"$HOME/.local/bin/adg" ui` from your project. To uninstall, remove only the copy installed under ~/.local/bin. Remove any reports, MCP entries or caches you deliberately created separately.
+Both include read-only MCP support. Experimental staging is excluded. The Mac executable has no Developer ID signature or notarization. The local Cargo build is the recommended Mac route.
+
+### Verify and install
+
+Download the ZIP for your platform and [SHA256SUMS](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.5/SHA256SUMS) into the same folder. Open Terminal there. A matching checksum confirms that the bytes match the published file. It cannot authenticate the publisher.
+
+On Apple silicon, run the following.
+
+```sh
+grep '  adg-macOS-ARM64.zip$' SHA256SUMS | shasum -a 256 -c -
+```
+
+On Linux x86-64, use this command.
+
+```sh
+grep '  adg-Linux-X64.zip$' SHA256SUMS | sha256sum -c -
+```
+
+Continue only if the matching ZIP reports **OK**. Extract it once into an empty directory. It contains `adg`, `install.sh`, `START.md`, `LICENSE` and an internal `SHA256SUMS`. Open Terminal in that directory and run the installer.
+
+```sh
+sh install.sh
+"$HOME/.local/bin/adg" doctor
+"$HOME/.local/bin/adg" ui --demo
+```
+
+The installer checks the executable and runs a diagnostic before copying it to `~/.local/bin/adg`. It leaves other installations and shell settings alone. If it reports an existing, different copy, inspect it before deciding whether to move it. If macOS blocks the binary, stop and use the local source build. Do not disable system protections.
+
+Run `"$HOME/.local/bin/adg" ui` in your project. To uninstall, remove only the copy installed by this script. Remove reports, MCP entries or caches you deliberately created separately.
+
+### Test an unreleased build
+
+From a trusted Git checkout with an authenticated GitHub CLI, `sh packaging/install-preview.sh` selects the successful upstream Check push run for the exact commit, downloads the matching build, compares the executable with the build log and uses your checkout's installer. GitHub Actions artifacts expire after 14 days. This optional route is separate from the versioned release downloads.
 
 ## Browser reports
 
