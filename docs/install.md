@@ -5,10 +5,10 @@
 With [Rust and Cargo](https://rustup.rs/) 1.94 or newer, run this in Terminal from any directory. Cargo fetches the public preview and builds ADG on your computer. You need internet access for the first build. No GitHub account, downloaded executable, administrator privileges or archive extraction is required.
 
 ```sh
-cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --branch feature/workspace-staging --locked --features mcp agent-dependency-guard
+cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --rev 99671cf54849f7fc8f345acfc3fd59e815953936 --locked --features mcp agent-dependency-guard
 ```
 
-For a reproducible install, replace `--branch feature/workspace-staging` with `--rev` followed by a reviewed commit hash. From an existing checkout, use `cargo install --path . --locked --features mcp` instead.
+This command pins a reviewed preview commit. From an existing checkout, use `cargo install --path . --locked --features mcp` instead.
 
 Run `adg ui --demo` for a local example. Run `adg ui` in a project directory for an offline inventory. If Cargo's installation directory is missing from PATH, try `"$HOME/.cargo/bin/adg" ui --demo` with the default Cargo settings. Use `cargo uninstall agent-dependency-guard` to remove the Cargo installation.
 

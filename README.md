@@ -1,8 +1,8 @@
 # Agent Dependency Guard
 
-**Check dependencies before your coding agent uses them.** ADG shows which Python wheels supply an import and checks locked versions across JavaScript, TypeScript, Java, Kotlin, Ruby, Rust, Go, PHP and .NET. Start offline, with no account or API key.
+**Which dependency put that file in your Python import path?** ADG shows which Python wheels supply an import and checks locked versions across JavaScript, TypeScript, Java, Kotlin, Ruby, Rust, Go, PHP and .NET. Start offline, with no account or API key.
 
-[Quickstart](#quickstart) · [Stack coverage](docs/coverage.md) · [CLI reference](docs/cli.md) · [MCP setup](docs/cli.md#read-only-mcp) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md)
+[18-second demo](docs/assets/demo.mp4) · [Quickstart](#quickstart) · [Test results](docs/validation.md) · [Stack coverage](docs/coverage.md) · [CLI reference](docs/cli.md) · [MCP setup](docs/cli.md#read-only-mcp) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ![Sample dependency graph. ADG blocks demo-helper because only demo-sdk is allowed to supply files under demo_sdk.](docs/assets/ownership.svg)
 
@@ -17,16 +17,16 @@ In this example, the app never asks for a second SDK. A dependency brings in a f
 Install from Terminal on macOS or Linux with [Rust and Cargo](https://rustup.rs/) 1.94 or newer. This builds the preview locally, with no ZIP or GitHub sign-in.
 
 ```sh
-cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --branch feature/workspace-staging --locked --features mcp agent-dependency-guard
+cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --rev 99671cf54849f7fc8f345acfc3fd59e815953936 --locked --features mcp agent-dependency-guard
 ```
 
-**Open your first report** from a project directory.
+**Try the offline example** with `adg ui --demo`. Select the BLOCK result to see which dependency supplied the unexpected file. Then open your own report from a project directory.
 
 ```sh
 adg ui
 ```
 
-Explore an example with `adg ui --demo` or stay in the terminal with `adg`. The browser report is a local snapshot with searchable dependencies, findings and suggested actions. It makes no network requests. Rerun the command after changing your dependencies.
+For a terminal-only example, run `adg demo`. The browser report is a local snapshot with searchable dependencies, findings and suggested actions. It makes no network requests. Rerun the command after changing your dependencies.
 
 [Installation options and troubleshooting](docs/install.md) · The optional prebuilt Mac preview is unsigned. If macOS blocks it, leave system protections enabled and use the local build above.
 
