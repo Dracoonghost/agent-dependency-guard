@@ -71,7 +71,9 @@ function show(){
  el('decision').textContent=r.decision;el('decision').className='badge '+r.decision;
  el('hint').textContent=({BLOCK:'Stop and review the blocked dependency before proceeding.',UNKNOWN:'Evidence is incomplete. Review the missing checks below.',ALLOW:'The evaluated checks passed within this scope. Other risks may remain.',REVIEW:'Review the evidence before proceeding.'})[r.decision];
  const findings=el('findings');findings.replaceChildren();
- for(const f of fs){
+ if(r.next_step)findings.append(node('p',r.next_step,'notes'));
+ const priority={BLOCK:0,REVIEW:1,UNKNOWN:2};
+ for(const f of [...fs].sort((a,b)=>priority[a.decision]-priority[b.decision])){
   const div=node('div','','finding');div.append(node('span',f.decision,'badge '+f.decision),node('strong',f.subject),node('p',f.evidence),node('p',f.remedy,'muted'),node('code',f.rule));
   findings.append(div)
  }

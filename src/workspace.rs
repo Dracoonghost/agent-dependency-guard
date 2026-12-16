@@ -161,7 +161,9 @@ pub fn init(dir: &Path, json_output: bool) -> Result<u8> {
                 i["scope"].as_str().unwrap()
             )
         }
-        println!("Run adg ui for a local browser report or try these commands:");
+        println!(
+            "Run adg check for an offline review, adg ui for a browser report, or select one input:"
+        );
         for c in &commands {
             println!("  {c}")
         }
@@ -330,7 +332,13 @@ pub fn review(path: &Path, public: bool, cache: Option<PathBuf>) -> Result<(Repo
     report.scope = "advisories-only";
     report.checks.clear();
     if !public && cache.is_none() {
-        report.incomplete("advisory.no-cache", "offline inventory");
+        report.finding(
+            adg::Decision::Unknown,
+            "advisory.no-cache",
+            "offline inventory",
+            "Versions were read. No advisory cache was selected.",
+            "Use --cache DIR with fresh evidence. Keep private package names offline.",
+        );
     } else if public && cache.is_none() && pins.len() > 100 {
         report.incomplete(
             "advisory.public-limit",

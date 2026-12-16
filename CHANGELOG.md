@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0-alpha.6 · Review real dependency files
+
+- Open adg-review.html locally and select one of six dependency files. Compare changes against a previous version, inspect review notes and export a JSON report. No installation or network required.
+- Run adg check to review supported inputs together in a single directory. Both check and ui accept a pure wheel directly or one Python manifest with --wheelhouse.
+- Flag names resembling configured SDK owners in supported Python declarations before wheel bytes are available. These spelling findings require review. They do not establish package identity.
+- Preserve UNKNOWN for incomplete inputs and missing evidence. Existing authorization, policy reservations and installer behavior are unchanged.
+
 ## 0.2.0-alpha.5 · Manual testing release
 
 - Try the three ownership cases from a standalone, offline HTML demo without installing the CLI.

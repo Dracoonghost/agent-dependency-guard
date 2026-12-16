@@ -1,32 +1,40 @@
 # Agent Dependency Guard
 
-**See what a coding agent is about to install.** Agent Dependency Guard (ADG) reads Python wheels before installation, identifies which packages supply each import and flags conflicts with your ownership policy. It also inventories supported project files and checks locked versions against advisory data.
+**Review what a coding agent wants to install.** Open a dependency file locally, see what changed, and check which Python packages would write into protected imports. ADG runs offline by default. No account or API key is required.
 
-[Download the interactive demo](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.5/adg-demo.html) · [Watch the 18-second walkthrough](docs/assets/demo.mp4) · [Get the CLI](https://github.com/Dracoonghost/agent-dependency-guard/releases/tag/v0.2.0-alpha.5) · [Supported files](docs/coverage.md)
+[Download the offline file reviewer](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-review.html) · [Get the CLI](https://github.com/Dracoonghost/agent-dependency-guard/releases/tag/v0.2.0-alpha.6) · [Watch the 18-second walkthrough](docs/assets/demo.mp4)
+
+| Start here | What you can check |
+|---|---|
+| [Open a local file in your browser](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-review.html) | Compare two versions or review one file for changes worth investigating. No installation required. |
+| `adg check` or `adg ui` | Review the [supported files](docs/coverage.md) in your current directory in the terminal or a browser. |
+| `adg check requirements.txt --wheelhouse ./wheels` | Inspect matching local Python wheels and flag unexpected import providers. |
 
 ![ADG flags demo-helper because it puts helper.py under demo_sdk, an import reserved for demo-sdk.](docs/assets/ownership.svg)
 
 Your app depends on `demo-helper`. Inside that package, ADG finds `demo_sdk/helper.py`. Only `demo-sdk` is allowed to supply that import under the example policy. ADG reports **BLOCK** even when no advisory identifies the conflict.
 
-> **Testing prerelease · v0.2.0-alpha.5**
+> **Testing prerelease · v0.2.0-alpha.6**
 > ADG reports findings and exits with a status code. It does not intercept pip or grant permission to install. Scans are offline by default.
 
 ## Quickstart
 
-### Try the report without installing anything
+### Review your own files without installing software
 
-Download [adg-demo.html](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.5/adg-demo.html) and open the saved file in your browser. The example contains only fictional data. It cannot read your project.
+1. Save [adg-review.html](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-review.html) and open the saved file in a modern browser.
+2. Drop in `requirements.txt`, `package.json`, `package-lock.json`, `go.sum`, `composer.lock` or `packages.lock.json`.
+3. Optionally choose **Add previous version** and select the same file from an earlier checkout. Review additions, removals, version changes and changes to recorded hashes. Use **Save JSON report** for a local copy.
 
-1. Under **Review input**, the **Unexpected provider** case opens with **BLOCK**. Look for `import.reserved`.
-2. Search the inventory for `demo-helper`. You should see one of the two dependencies.
-3. Switch to **Expected owner** and then **Shared namespace**. Both show **ALLOW**. The first matches the owner, and the second explicitly permits sharing.
+The page never runs package scripts or sends queries. It compares selected file entries. The CLI handles wheel contents, import ownership and advisory checks. See [file formats and limits](docs/coverage.md#standalone-browser-review).
+
+For a fictional Python ownership example, open the [interactive CLI demo](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-demo.html). The unexpected provider triggers a BLOCK. The expected owner and permitted shared namespace trigger ALLOW.
 
 ### Install the CLI on macOS or Linux
 
 With [Rust and Cargo](https://rustup.rs/) 1.94 or newer, paste this into Terminal. Cargo builds the tagged source locally. The first build needs internet access.
 
 ```sh
-cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --tag v0.2.0-alpha.5 --locked --features mcp agent-dependency-guard
+cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --tag v0.2.0-alpha.6 --locked --features mcp agent-dependency-guard
 ```
 
 [Prebuilt downloads and checksums](docs/install.md#prebuilt-downloads) are available for Apple silicon and Linux x86-64. The Mac binary lacks Apple Developer ID signing and notarization. If macOS blocks it, keep protections enabled and use the Cargo command above.
@@ -40,18 +48,18 @@ adg demo
 adg ui --demo
 ```
 
-Expect version `0.2.0-alpha.5`, a **PASS** from the offline self-test and **ALLOW → BLOCK → ALLOW** in the terminal. The last command opens the browser example. The demo succeeds when it detects the intentional conflict.
+Expect version `0.2.0-alpha.6`, a **PASS** from the offline self-test and **ALLOW → BLOCK → ALLOW** in the terminal. The last command opens the browser example. The demo succeeds when it detects the intentional conflict.
 
 ### Review your own project
 
 Open Terminal in the folder containing your manifest or lockfile.
 
 ```sh
-adg init
+adg check
 adg ui
 ```
 
-`adg init` lists recognized files and suggests commands. `adg ui` creates a searchable, local HTML snapshot. Choose the file under **Review input**. Rerun after edits. Reports may contain private dependency names.
+`adg check` reports each supported input and prints the next step. Use `adg init` for discovery only. `adg ui` creates a searchable, local HTML snapshot. Choose the file under **Review input**. Rerun after edits. Reports may contain private dependency names.
 
 | What you want to check | Command | What to look for |
 |---|---|---|

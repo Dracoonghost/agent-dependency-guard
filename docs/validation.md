@@ -20,6 +20,8 @@ Run `python3 tests/test_accuracy.py` after `cargo build --locked`. The same 25 s
 
 There were zero false blocks in 50 controls and zero missed blocks in 50 violations. The cases share a generator and exercise one rule. Real-world error rates, advisory recall and detection of malicious code remain unmeasured.
 
+For a separate comparison of installation results and policy decisions on inert local wheels, see the [offline ownership comparison](ownership-pilot.md).
+
 ## Agent clients
 
 | Client | Verified locally |
