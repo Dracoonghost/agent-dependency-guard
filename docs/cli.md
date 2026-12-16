@@ -2,11 +2,18 @@
 
 Run these examples from the repository root after installing the CLI.
 
+For your first check, run `adg check` in the directory containing the dependency files. Run `adg ui` to see the same inputs in a browser. The directory scan reads the four Python filenames and eleven [supported lockfile names](coverage.md) in that directory only. Discovery hints such as package.json do not count as CLI reviews. Select wheel files and ADG JSON locks explicitly.
+
+The strongest decision across reviewed files sets the check exit code in order of BLOCK, UNKNOWN, REVIEW and ALLOW. Empty directories and unsupported or symlinked recognized inputs in a directory produce UNKNOWN unless another input blocks. A malformed single input or invalid combination exits 2. Check the expected files and scopes in automation. HTML export returns file creation status only.
+
+Both commands accept `--wheelhouse DIR` with one explicit Python manifest, such as `adg check requirements.txt --wheelhouse ./wheels`. Both keep public lookups disabled. For a custom ownership policy, use `adg scan`, `adg plan` or `adg inspect` with an explicitly trusted policy.
+
 ## Commands
 
 | Command | Coverage |
 |---|---|
 | `adg` or `adg init [PATH]` | Read-only discovery and next steps. No network or project changes. |
+| `adg check [PATH]` | Review every supported input in one directory or select one manifest, pure wheel or ADG lock. Offline, built-in policy. Use `--json` for the per-input reports or `--cache DIR` for local evidence. |
 | `adg ui [PATH]` | [Open a local browser report](install.md#browser-reports). Use --demo for fictional examples or --output FILE.html to export without opening. |
 | `adg audit [FILE]` | [Advisory inventory](coverage.md) for npm, pnpm, Yarn Classic, Gradle, Maven, RubyGems, Cargo, Go, Composer and NuGet. Omit FILE for a single unambiguous offline input. Public queries always require a filename. |
 | `adg stage --vault DIR review` | [Experimental inactive tree](staging.md), Unix staging feature only. |

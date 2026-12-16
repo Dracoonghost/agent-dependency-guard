@@ -37,3 +37,18 @@ ALLOW (0) means no active advisory was reported for those queries. REVIEW (10), 
 ## What discovery means
 
 A framework or service label only indicates a known filename or dependency declaration. Examples include Django, React, Next.js, Angular, Laravel, Docker, Vercel, Firebase, Supabase and Amazon S3. ADG does not connect to those accounts or inspect deployed services. Projects using those frameworks can use the supported inputs above. A pom.xml or Gradle build file by itself is a discovery hint. Bun, Swift, Dart and Elixir currently provide discovery only. Use `adg demo` to try the Python workflow with fictional packages if no compatible file is present.
+
+## Standalone browser review
+
+The downloadable adg-review.html reads one UTF-8 file up to 4 MiB and 5,000 entries, plus an optional previous file of the same name. Choose files from different directories. The table highlights additions, removals, and changes in the fields below. Exported JSON contains all rows, including package names and versions. Keep private reports local. Closing or clearing the page discards the in-memory selection.
+
+| File | Selected information |
+|---|---|
+| requirements.txt | Simple requirements, version constraints, SHA-256 pins and spelling similar to openai or anthropic. Markers, extras, remote sources and includes are unsupported. |
+| package.json | Direct, development, peer and optional declarations, plus selected installation and preparation scripts. Script bodies and nonstandard sources stay out of the report. |
+| package-lock.json | Standard npm v2/v3 registry entries by installation path. Review changed integrity values, aliases, installation flags and unexpected origins. Linked workspaces are unsupported. |
+| go.sum | Module and go.mod hashes by version. A new version appears as a removal and addition when the prior version disappears. |
+| composer.lock | Regular and development package versions, source and distribution references and plugin flags. |
+| packages.lock.json | NuGet v1/v2 resolved entries and content hashes by target, excluding project references. |
+
+This page compares selected declarations and metadata only. A matching recorded hash does not verify the actual archive. Absence of flags says nothing about malware, advisory status or installation safety. There is no execution, advisory lookup, import inventory or policy approval in the standalone page. Use the Rust CLI for package inspection. The CLI's HTML snapshots are separate from this file picker.

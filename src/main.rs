@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod check;
 #[cfg(feature = "mcp")]
 mod connect;
 mod contribute;
@@ -46,10 +47,21 @@ struct Args {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Review all supported files in one directory, a single lock or a pure Python wheel.
+    Check {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// Match one Python manifest against a trusted directory of local wheels.
+        #[arg(long)]
+        wheelhouse: Option<PathBuf>,
+    },
     /// Open an offline report in the browser. Use --output to save without opening.
     Ui {
-        /// Project directory, supported manifest or ADG JSON lock.
+        /// Project directory, supported manifest, pure Python wheel or ADG JSON lock.
         path: Option<PathBuf>,
+        /// Match one Python manifest against a trusted directory of local wheels.
+        #[arg(long, conflicts_with = "demo", requires = "path")]
+        wheelhouse: Option<PathBuf>,
         /// Explore three fictional dependency reviews.
         #[arg(long, conflicts_with = "path")]
         demo: bool,
@@ -176,7 +188,20 @@ fn is_project_input(pins: &[String]) -> bool {
         && (path.is_dir() || adg::project::FILES.iter().any(|name| path.ends_with(name)))
 }
 fn run(args: Args) -> Result<u8> {
-    if let Command::Ui { path, demo, output } = args.command {
+    if let Command::Check { path, wheelhouse } = args.command {
+        ensure!(
+            !args.public && args.policy.is_none() && args.rules.is_none(),
+            "fixed offline policy"
+        );
+        return check::run(&path, wheelhouse.as_deref(), args.cache, args.json);
+    }
+    if let Command::Ui {
+        path,
+        demo,
+        output,
+        wheelhouse,
+    } = args.command
+    {
         if args.public
             || args.json
             || args.policy.is_some()
@@ -188,7 +213,7 @@ fn run(args: Args) -> Result<u8> {
             );
             return Ok(2);
         }
-        return ui::run(path, demo, output, args.cache);
+        return ui::run(path, demo, output, args.cache, wheelhouse);
     }
     #[cfg(all(unix, feature = "staging"))]
     if let Command::Stage { vault, action } = args.command {
@@ -559,6 +584,7 @@ fn run(args: Args) -> Result<u8> {
         #[cfg(all(unix, feature = "staging"))]
         Command::Stage { .. } => unreachable!(),
         Command::Ui { .. }
+        | Command::Check { .. }
         | Command::Init { .. }
         | Command::Audit { .. }
         | Command::Diff { .. }

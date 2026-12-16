@@ -1,33 +1,37 @@
 # Install Agent Dependency Guard
 
+## No installation required for file comparison
+
+Download [adg-review.html](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-review.html) and open the saved page in a browser. Select one supported dependency file or compare two versions privately. [Coverage](coverage.md#standalone-browser-review) describes the difference between this page and a CLI report.
+
 ## One command on macOS or Linux
 
 With [Rust and Cargo](https://rustup.rs/) 1.94 or newer, run this in Terminal from any directory. Cargo fetches the public preview and builds ADG on your computer. You need internet access for the first build. No GitHub account, downloaded executable, administrator privileges or archive extraction is required.
 
 ```sh
-cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --tag v0.2.0-alpha.5 --locked --features mcp agent-dependency-guard
+cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --tag v0.2.0-alpha.6 --locked --features mcp agent-dependency-guard
 ```
 
-This command selects the v0.2.0-alpha.5 tag. From an existing checkout, use `cargo install --path . --locked --features mcp` instead.
+This command selects the v0.2.0-alpha.6 tag. From an existing checkout, use `cargo install --path . --locked --features mcp` instead.
 
-Run `adg ui --demo` for a local example. Run `adg ui` in a project directory for an offline inventory. If Cargo's installation directory is missing from PATH, try `"$HOME/.cargo/bin/adg" ui --demo` with the default Cargo settings. Use `cargo uninstall agent-dependency-guard` to remove the Cargo installation.
+Run `adg check` in a project directory for the terminal review or `adg ui --demo` for a local example. Run `adg ui` in a project directory for an offline inventory. If Cargo's installation directory is missing from PATH, try `"$HOME/.cargo/bin/adg" ui --demo` with the default Cargo settings. Use `cargo uninstall agent-dependency-guard` to remove the Cargo installation.
 
 **If macOS reports an unverified developer**, leave system protections on. The prebuilt Mac binaries have no Developer ID signature or Apple notarization. Use the source command above. There is no trusted, double-clickable Mac installer in this preview.
 
 ## Prebuilt downloads
 
-The [v0.2.0-alpha.5 release](https://github.com/Dracoonghost/agent-dependency-guard/releases/tag/v0.2.0-alpha.5) includes a ZIP for each tested platform. GitHub's two **Source code** archives contain the Rust project and require a build. The standalone [interactive demo](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.5/adg-demo.html) runs locally in a browser and only displays example data.
+The [v0.2.0-alpha.6 release](https://github.com/Dracoonghost/agent-dependency-guard/releases/tag/v0.2.0-alpha.6) includes a ZIP for each tested platform. GitHub's two **Source code** archives contain the Rust project and require a build. The standalone [interactive demo](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-demo.html) runs locally in a browser and only displays example data.
 
 | Computer | CLI download |
 |---|---|
-| Apple silicon Mac, tested on macOS 15 | [adg-macOS-ARM64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.5/adg-macOS-ARM64.zip) |
-| Linux x86-64, tested on Ubuntu 24.04 | [adg-Linux-X64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.5/adg-Linux-X64.zip) |
+| Apple silicon Mac, tested on macOS 15 | [adg-macOS-ARM64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-macOS-ARM64.zip) |
+| Linux x86-64, tested on Ubuntu 24.04 | [adg-Linux-X64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-Linux-X64.zip) |
 
 Both include read-only MCP support. Experimental staging is excluded. The Mac executable has no Developer ID signature or notarization. The local Cargo build is the recommended Mac route.
 
 ### Verify and install
 
-Download the ZIP for your platform and [SHA256SUMS](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.5/SHA256SUMS) into the same folder. Open Terminal there. A matching checksum confirms that the bytes match the published file. It cannot authenticate the publisher.
+Download the ZIP for your platform and [SHA256SUMS](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/SHA256SUMS) into the same folder. Open Terminal there. A matching checksum confirms that the bytes match the published file. It cannot authenticate the publisher.
 
 On Apple silicon, run the following.
 

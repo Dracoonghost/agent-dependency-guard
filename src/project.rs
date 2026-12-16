@@ -415,6 +415,8 @@ pub fn scan(
             );
             continue;
         }
+        // A manifest alone is enough to review spelling, never import ownership.
+        r.review_spelling(n, p);
         if item.version.is_none() {
             r.finding(
                 Decision::Unknown,

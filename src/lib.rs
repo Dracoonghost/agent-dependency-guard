@@ -231,6 +231,19 @@ impl Report {
             "Supply supported inputs and fresh evidence, then retry.",
         )
     }
+    fn review_spelling(&mut self, name: &str, policy: &Policy) {
+        for official in policy.owners.values().collect::<BTreeSet<_>>() {
+            if similar(name, official) {
+                self.finding(
+                    Decision::Review,
+                    "name.similar",
+                    name,
+                    &format!("Spelling resembles the configured owner {official}."),
+                    "Confirm the intended distribution with its maintainer before installing.",
+                );
+            }
+        }
+    }
     pub fn evaluate(&mut self, p: &Policy, mut wheels: Vec<Wheel>) {
         use Decision::*;
         if wheels.is_empty() {
@@ -280,16 +293,12 @@ impl Report {
                     self.incomplete("advisory.missing", n);
                 }
             }
-            for official in p.owners.values() {
-                if similar(n, official) {
-                    self.finding(
-                        Review,
-                        "name.similar",
-                        n,
-                        official,
-                        "Check the intended distribution spelling.",
-                    );
-                }
+            if !self
+                .project
+                .as_ref()
+                .is_some_and(|inv| inv.packages.contains_key(n))
+            {
+                self.review_spelling(n, p);
             }
             for reason in &w.concerns {
                 self.incomplete("layout.unsupported", reason);

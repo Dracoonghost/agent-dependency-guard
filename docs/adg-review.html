@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Review a dependency change · Agent Dependency Guard</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#112e31;--sub:#49656a;--teal:#006d58;--border:#d4e1df;--paper:#f5f8f7;--mono:ui-monospace,Menlo,Consolas,monospace}
+body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.5 system-ui,sans-serif}
+header{background:#0e2c30;color:#fff}
+header>div,main,footer{width:min(1040px,92%);margin:auto}
+header>div,.bar,.pair,.actions,.brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header>div,.bar{justify-content:space-between}
+header>div{padding:18px 0}.brand{font-weight:650;letter-spacing:-.3px}
+.mode,.kicker{font:600 12px var(--mono);letter-spacing:1px}
+.mode{color:#9de6c9}.kicker{color:var(--teal)}
+main{padding:46px 0 28px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(29px,4vw,44px);line-height:1.16;letter-spacing:-.045em;margin:10px 0}
+h2{font-size:21px;letter-spacing:-.03em}h3{font-size:16px}
+p{color:var(--sub)}.sub{max-width:720px;font-size:17px}
+.sheet{background:white;border:1px solid var(--border);border-radius:16px;margin-top:24px;padding:24px}
+button,input,select{font:inherit;border:1px solid #b9ceca;border-radius:8px;background:white;color:var(--ink);padding:10px 15px;max-width:100%}
+button,select{cursor:pointer}button{font-weight:600;font-size:14px}button:hover{background:#e9f4f1}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #1388b6;outline-offset:4px}
+.primary{background:var(--teal);color:white;border-color:var(--teal)}.primary:hover{background:#004c3d}
+#drop{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;padding:28px;border:1.5px dashed #86b2a5;border-radius:12px;background:#f0f9f5}
+#drop.over{background:#dbf3ea;border-color:#095040}
+#drop p{margin-top:4px;font-size:14px}.icon{display:grid;place-items:center;width:48px;height:48px;background:#d9eee6;color:var(--teal);border-radius:12px}
+#tools{margin-top:18px}code{font:13px var(--mono);overflow-wrap:anywhere}
+small,.fine,footer{font-size:13px;color:var(--sub)}
+#types{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px;margin:13px 0}
+#types div{border-top:1px solid var(--border);padding:12px 0;display:flex;align-items:baseline;flex-wrap:wrap;justify-content:space-between;gap:5px}
+details{margin-top:24px}summary{cursor:pointer;font-weight:600}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:20px 0}
+.metrics div{padding:16px 20px;background:#f1f6f5;border-radius:10px}
+.metrics b{display:block;font-size:28px;font-variant-numeric:tabular-nums;letter-spacing:-1px}
+#scope,#status{margin-top:12px}#status:empty{margin:0}#status.error{color:#982e19}
+.actions{gap:9px}#search,select{font-size:14px;padding:9px 10px}
+.wrap{overflow:auto;max-height:560px}table{width:100%;border-collapse:collapse;margin-top:12px;text-align:left;font-size:14px}
+th{font-size:12px;color:var(--sub);position:sticky;top:0;background:#f5f8f7}
+th,td{padding:13px 12px;border-bottom:1px solid #e4eceb;overflow-wrap:anywhere;vertical-align:top}
+td:first-child{width:28%}td:nth-child(2){width:22%}
+td small{display:block;margin-top:4px}td p+p{margin-top:8px}
+.flag,.tag{font:600 12px var(--mono);color:#89480e;background:#fff1d6;padding:4px 7px;display:inline-block;border-radius:5px}
+.tag{background:#e5f3ed;color:#165e4b}.tag.Removed{background:#eee;color:#4c5453}
+#scope{padding:12px 16px;background:#edf3fa;color:#2b506c;border-radius:9px;font-size:14px}
+#shown{margin-top:15px}footer{border-top:1px solid var(--border);padding:18px 0 38px}
+[hidden]{display:none!important}
+@media(max-width:660px){main{padding-top:26px}.sheet,#drop{padding:16px}.icon{display:none}#types{grid-template-columns:1fr}.metrics{gap:6px}.metrics div{padding:9px}.metrics b{font-size:23px}.mode{font-size:10px}.actions{width:100%}input{width:100%}th{display:none}td,td:first-child,td:nth-child(2){display:block;width:100%;border:0;padding:4px 0}tr{display:block;padding:14px 0;border-top:1px solid var(--border)}}
+@media print{header,#tools,#drop,details,button,input,select,#picker,.kicker{display:none}.wrap{max-height:none;overflow:visible}.sheet{border:0;padding:0}tr{break-inside:avoid}body{background:white}}
+</style>
+</head>
+<body>
+<header><div><div class="brand"><svg aria-hidden="true" width="29" height="33" viewBox="0 0 32 36"><path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" fill="#85e0bc"/><path d="m9 17 5 5 9-11" fill="none" stroke="#123e36" stroke-width="3"/></svg>Agent Dependency Guard</div><span class="mode">● OFFLINE</span></div></header>
+<main>
+<div class="kicker">BEFORE YOU INSTALL</div>
+<h1>Review a dependency change</h1>
+<p class="sub">Open a file from your project to see what needs attention. Add its previous version to see what your coding agent changed.</p>
+<noscript>Enable JavaScript in a local browser or use the ADG command line.</noscript>
+<section class="sheet" id="picker" aria-label="Select files">
+<div id="drop">
+<div class="pair"><div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v10H3zM12 16v-6m-3 3 3-3 3 3"/></svg></div>
+<div><h2 id="fileTitle">Drop a dependency file here</h2><p id="fileNote">One current file, up to 4 MiB. It stays in this tab.</p></div></div>
+<button class="primary" id="choose">Choose file</button>
+</div>
+<input id="current" type="file" hidden><input id="previous" type="file" hidden>
+<div class="bar" id="tools">
+<div class="actions"><button id="baseline" hidden>Add previous version</button><button id="remove" hidden>Remove comparison</button><button id="reset" hidden>Clear files</button><button id="sample">Try an example</button></div>
+<small id="limit">Runs locally without executing packages</small>
+</div>
+<p id="status" role="status" aria-live="polite"></p>
+</section>
+<section id="results" class="sheet" hidden>
+<div class="bar"><h2 id="heading">File review</h2><button id="export">Save JSON report</button></div>
+<div class="metrics"><div><small>Current entries</small><b id="count"></b></div><div><small>Changes incl. removals</small><b id="changes"></b></div><div><small>Needs review</small><b id="risks"></b></div></div>
+<div class="bar"><div class="actions"><input type="search" id="search" placeholder="Search dependencies" aria-label="Search dependencies" maxlength="200">
+<select id="filter" aria-label="Filter entries"><option value="all">All entries</option><option value="flag">Needs review</option><option id="onlyChanges" value="diff">Changes only</option></select></div>
+<small id="shown" aria-live="polite"></small></div>
+<div class="wrap"><table><thead><tr><th>Entry</th><th>Version or change</th><th>Review notes</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="bar"><button id="more" hidden>Show more</button></div>
+<p id="scope"></p>
+</section>
+<details open id="formats"><summary>Supported files</summary>
+<div id="types">
+<div><b>Python</b><code>requirements.txt</code></div>
+<div><b>JavaScript</b><code>package.json</code></div>
+<div><b>npm</b><code>package-lock.json</code></div>
+<div><b>Go</b><code>go.sum</code></div>
+<div><b>PHP</b><code>composer.lock</code></div>
+<div><b>.NET</b><code>packages.lock.json</code></div>
+</div>
+<p class="fine">Use the original filename. For a comparison, select the same file from another directory. Standard UTF-8 formats only, up to 5,000 entries per file.</p>
+</details>
+</main>
+<footer>ADG · Local file review · This page compares selected declarations and recorded hashes. It cannot verify package contents, look up advisories or authorize installation. Use the Rust CLI for Python wheel inspection and advisory checks.</footer>
+<script id="reader">
+'use strict';
+const scopes = new Map([
+  ['requirements.txt','Simple Python requirements, including SHA-256 pins. Markers, extras, URLs and options need separate review.'],
+  ['package.json','Direct dependencies, dev, peer and optional declarations, plus selected install hooks. Check overrides and workspace packages separately.'],
+  ['package-lock.json','npm v2/v3 packages by installation path, recorded integrity and install flags. Check scripts in the actual packages.'],
+  ['go.sum','Go module and go.mod checksums by version. Entries may include versions no longer in use.'],
+  ['composer.lock','Composer packages and development packages, including distribution and source references.'],
+  ['packages.lock.json','NuGet resolved versions and content hashes by target. Project references are excluded.']
+]);
+const invalid = () => { throw new Error('unsupported'); };
+const record = v => v && typeof v==='object' && !Array.isArray(v) ? v : invalid();
+const string = v => typeof v==='string' && v.length>0 && v.length<=4096 ? v : invalid();
+const nameOf = v => /^[A-Za-z0-9@_./+~-]{1,256}$/.test(string(v)) ? v : invalid();
+const versionOf = v => /^[vV]?\d[0-9a-zA-Z+._-]{0,127}$/.test(string(v)) ? v : invalid();
+// Reject duplicate keys, including equivalent escaped spellings, rather than hide entries.
+function jsonObject(text) {
+  const root=record(JSON.parse(text)), stack=[];
+  for(const token of text.matchAll(/"(?:[^"\\]|\\.)*"\s*:?|[{}\[\]]/g)) {
+    const t=token[0];
+    if(t==='{' || t==='[') stack.push(new Set());
+    else if(t==='}' || t===']') stack.pop();
+    else if(t.endsWith(':')) {
+      const k=JSON.parse(t.slice(0,-1)), keys=stack[stack.length-1];
+      if(keys.has(k)) invalid();
+      keys.add(k);
+    }
+    if(stack.length>64) invalid();
+  }
+  return root;
+}
+function parseFile(file,text) {
+  if(!scopes.has(file) || text.length>4194304 || text.includes('\0')) invalid();
+  const entries=new Map();
+  function add(id,name,version,group,notes=[],hash='',source='') {
+    if(entries.has(id) || entries.size>=5000) invalid();
+    entries.set(id,{name,version,group,notes,hash,source});
+  }
+  if(file==='requirements.txt') {
+    const hashes=' --hash=sha256:';
+    for(const raw of text.replace(/\\\r?\n/g,' ').split(/\r?\n/)) {
+      const line=raw.replace(/(?:^|\s)#.*$/,'').trim().replace(/[ \t]+/g,' ');
+      if(!line) continue;
+      if(line.length>16384) invalid();
+      const [req,...pins]=line.split(hashes);
+      if(pins.some(h=>!/^([a-fA-F0-9]{64})$/.test(h))) invalid();
+      const m=req.match(/^([A-Za-z0-9][\w.-]{0,127})\s*((?:(?:==|!=|>=|<=|~=|<|>)\s*[0-9][\w.*+!-]*)(?:\s*,\s*(?:==|!=|>=|<=|~=|<|>)\s*[0-9][\w.*+!-]*)*)?$/);
+      if(!m) invalid();
+      const name=m[1].toLowerCase().replace(/[-_.]+/g,'-'), spec=(m[2]||'').replace(/\s/g,''), notes=[];
+      if(!/^==[0-9][\w.+!-]*$/.test(spec)) notes.push('Unpinned version. Check the resolved release in a lockfile.');
+      if(!pins.length) notes.push('No SHA-256 pin. Verify the chosen artifact against a trusted source.');
+      for(const sdk of ['openai','anthropic']) if(looksSimilar(name,sdk)) notes.push('Similar to '+sdk+'. Confirm the intended package spelling.');
+      add(name,name,spec||'Unpinned','Python',notes,pins.map(h=>h.toLowerCase()).sort().join(' '));
+    }
+  } else if(file==='go.sum') {
+    for(const line of text.split(/\r?\n/)) {
+      if(!line.trim()) continue;
+      const parts=line.trim().split(/\s+/);
+      if(parts.length!==3 || !/^h1:[a-zA-Z0-9+/]{43}=$/.test(parts[2])) invalid();
+      const name=nameOf(parts[0]), mod=parts[1].endsWith('/go.mod'), v=versionOf(parts[1].replace(/\/go\.mod$/,''));
+      if(!v.startsWith('v')) invalid();
+      add(name+' '+parts[1],name,v,mod?'go.mod':'Module',[],parts[2]);
+    }
+  } else {
+    const doc=jsonObject(text);
+    if(file==='package.json') {
+      let recognized=false;
+      for(const group of ['dependencies','devDependencies','optionalDependencies','peerDependencies']) {
+        if(!Object.hasOwn(doc,group)) continue;
+        recognized=true;
+        for(const [key,spec] of Object.entries(record(doc[group]))) {
+          const name=nameOf(key), v=string(spec), notes=[];
+          const simple=/^[~^<>=v0-9.*| xX+-]{1,128}$/.test(v);
+          if(!simple) notes.push('Tag, alias or nonstandard source. Verify the actual source and version in the lockfile.');
+          else if(!/^\d+\.\d+\.\d+$/.test(v)) notes.push('Version range. Review the exact version selected by the lockfile.');
+          add(group+':'+name,name,simple?v:'Source hidden',group,notes,'',v);
+        }
+      }
+      if(Object.hasOwn(doc,'scripts')) {
+        const scripts=record(doc.scripts);
+        for(const hook of ['preinstall','install','postinstall','prepare','preprepare','postprepare']) {
+          if(!Object.hasOwn(scripts,hook)) continue;
+          recognized=true;
+          add('hook:'+hook,hook,'Command hidden','Project hook',['Review the script before running the package manager.'], '',string(scripts[hook]));
+        }
+      }
+      if(!recognized) invalid();
+    } else if(file==='package-lock.json') {
+      if(![2,3].includes(doc.lockfileVersion)) invalid();
+      for(const [path,p] of Object.entries(record(doc.packages))) {
+        if(!path) continue;
+        record(p);
+        if(path.length>1024 || p.link || !/^(?:node_modules\/(?:@[a-zA-Z0-9_.~-]+\/)?[a-zA-Z0-9_.~-]+\/)*node_modules\/(?:@[a-zA-Z0-9_.~-]+\/)?[a-zA-Z0-9_.~-]+$/.test(path) ||
+          path.split('/').some(part=>part==='.' || part==='..')) invalid();
+        const installed=nameOf(path.split(/(?:^|\/)node_modules\//).pop());
+        const name=nameOf(Object.hasOwn(p,'name')?p.name:installed), notes=[];
+        const source=Object.hasOwn(p,'resolved')?string(p.resolved):'';
+        if(!source.startsWith('https://registry.npmjs.org/')) notes.push('Missing or nonstandard registry source. Confirm the expected origin.');
+        if(name!==installed) notes.push('Installed under another name. Confirm this alias was intended.');
+        if(p.hasInstallScript===true) notes.push('Package reports an install script. Review the package before installing.');
+        if(Object.hasOwn(p,'hasInstallScript') && typeof p.hasInstallScript!=='boolean') invalid();
+        const hash=Object.hasOwn(p,'integrity')?string(p.integrity):'';
+        if(!/^(?:sha256-[a-zA-Z0-9+/]{43}=|sha384-[a-zA-Z0-9+/]{64}|sha512-[a-zA-Z0-9+/]{86}==)$/.test(hash)) notes.push('Missing or weak integrity metadata. Verify the archive digest independently.');
+        add(path,name,versionOf(p.version),path,notes,hash,source);
+      }
+    } else if(file==='composer.lock') {
+      for(const group of ['packages','packages-dev']) {
+        if(!Array.isArray(doc[group])) invalid();
+        for(const p of doc[group]) {
+          record(p);
+          const name=nameOf(p.name), notes=[];
+          if(p.type==='composer-plugin') notes.push('Composer plugin. Review its permissions and expected behavior.');
+          const refs=JSON.stringify([p.dist?.reference,p.source?.reference,p.dist?.shasum]);
+          if(!p.dist?.reference && !p.source?.reference && !p.dist?.shasum) notes.push('No source reference or distribution hash. Check the package origin.');
+          add(group+':'+name,name,versionOf(p.version),group,notes,refs,JSON.stringify([p.dist?.url,p.source?.url]));
+        }
+      }
+    } else {
+      if(![1,2].includes(doc.version)) invalid();
+      for(const [target,deps] of Object.entries(record(doc.dependencies))) {
+        nameOf(target);
+        for(const [key,p] of Object.entries(record(deps))) {
+          record(p);
+          if(p.type==='Project') continue;
+          if(!['Direct','Transitive','CentralTransitive'].includes(p.type)) invalid();
+          const hash=Object.hasOwn(p,'contentHash')?string(p.contentHash):'';
+          add(target+':'+key,nameOf(key),versionOf(p.resolved),target+' · '+p.type,
+            hash?[]:['No content hash. Verify the selected package.'],hash);
+        }
+      }
+    }
+  }
+  return entries;
+}
+function looksSimilar(a,b) {
+  if(a===b || Math.abs(a.length-b.length)>1) return false;
+  if(a.length>b.length) return looksSimilar(b,a);
+  let i=0;
+  while(i<a.length && a[i]===b[i]) i++;
+  if(a.length!==b.length) return a.slice(i)===b.slice(i+1);
+  return a.slice(i+1)===b.slice(i+1) ||
+    (a[i]===b[i+1] && a[i+1]===b[i] && a.slice(i+2)===b.slice(i+2));
+}
+// Keep raw sources, scripts and hash material out of the visible and exported reports.
+function compare(current,previous) {
+  const rows=[];
+  for(const [id,item] of current) {
+    const old=previous?.get(id), notes=[...item.notes];
+    let change=previous?'Added':'Current';
+    if(old) {
+      const same=old.version===item.version && old.name===item.name;
+      const changed=old.hash!==item.hash || old.source!==item.source || old.group!==item.group ||
+        JSON.stringify(old.notes)!==JSON.stringify(item.notes);
+      change=same && !changed?'Unchanged':'Changed';
+      if(old.name!==item.name) notes.push('The provider changed from '+old.name+'. Verify the new identity.');
+      if(same && item.hash!==old.hash) notes.unshift('Same version, different recorded hash or reference. Verify the exact package before installing.');
+      if(same && item.source!==old.source) notes.push('The source or command changed. Review the original file.');
+    }
+    rows.push({name:item.name,group:item.group,version:item.version,before:old?.version,change,notes});
+  }
+  if(previous) for(const [id,item] of previous) if(!current.has(id)) {
+    rows.push({name:item.name,group:item.group,version:item.version,change:'Removed',notes:[]});
+  }
+  return rows.sort((a,b)=>Number(!a.notes.length)-Number(!b.notes.length) ||
+    Number(a.change==='Unchanged')-Number(b.change==='Unchanged') || a.name.localeCompare(b.name));
+}
+</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const make=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n};
+let file='', current=null, previous=null, rows=[], generation=0, example=false, visible=100;
+const changed=r=>!['Current','Unchanged'].includes(r.change);
+function display() {
+  const term=el('search').value.toLowerCase(), filter=el('filter').value;
+  const matches=rows.filter(r=>(filter==='all' || (filter==='flag'?r.notes.length:changed(r))) &&
+    [r.name,r.group,r.version,r.before||''].some(s=>s.toLowerCase().includes(term)));
+  const body=document.createDocumentFragment();
+  for(const r of matches.slice(0,visible)) {
+    const tr=document.createElement('tr'), name=make('td',''), version=make('td',''), notes=make('td','');
+    name.append(make('b',r.name),make('small',r.group));
+    version.append(make('code',r.before && r.before!==r.version?r.before+' → '+r.version:r.version));
+    if(previous) version.append(make('br',''),make('span',r.change,'tag '+r.change));
+    if(r.notes.length) {
+      notes.append(make('span','Review','flag'));
+      for(const note of r.notes) notes.append(make('p',note));
+    } else notes.append(make('small',r.change==='Removed'?'Absent from the current file.':'No flags in this file review.'));
+    tr.append(name,version,notes); body.append(tr);
+  }
+  el('rows').replaceChildren(body);
+  el('shown').textContent=Math.min(matches.length,visible)+' of '+matches.length+' matching entries';
+  el('more').hidden=matches.length<=visible;
+}
+function message(s,error=false){el('status').className=error?'error':'';el('status').textContent=s}
+function refresh(){
+  rows=current?compare(current,previous):[];
+  el('results').hidden=!current;
+  el('formats').open=!current;
+  el('sample').hidden=!!current;
+  el('reset').hidden=!current;
+  el('baseline').hidden=!current || example;
+  el('baseline').textContent=previous?'Replace previous version':'Add previous version';
+  el('remove').hidden=!previous || example;
+  el('fileTitle').textContent=current?(example?'Example · ':'')+file:'Drop a dependency file here';
+  el('fileNote').textContent=!current?'One current file, up to 4 MiB. It stays in this tab.':
+    previous?'Comparing the previous version with the current file.':'Current file loaded. Add an earlier copy to compare.';
+  el('choose').textContent=current?'Replace current file':'Choose file';
+  el('heading').textContent=previous?'Dependency changes':'File review';
+  el('count').textContent=current?.size??0;
+  el('changes').textContent=previous?rows.filter(changed).length:'—';
+  el('risks').textContent=rows.filter(r=>r.notes.length).length;
+  el('scope').textContent=current?scopes.get(file)+' Advisory and package contents checks require the CLI. No approval is granted.':'';
+  el('onlyChanges').disabled=!previous;
+  el('filter').value='all';el('search').value='';visible=100;display();
+}
+function clearFiles() {
+  generation++;current=null;previous=null;file='';example=false;message('');refresh();
+}
+async function loadFile(files,baseline=false){
+  const task=++generation;
+  if(baseline) previous=null;
+  else {file='';current=null;previous=null;example=false}
+  refresh();
+  if(files.length!==1 || !scopes.has(files[0].name)) return message('Choose one supported file using its original name.',true);
+  const input=files[0];
+  if(baseline && (!current || example || input.name!==file)) return message('The previous file must have the same name as the current file.',true);
+  if(input.size>4194304) return message('This file exceeds 4 MiB. Use the CLI for a larger supported lockfile.',true);
+  message('Reading locally…');
+  try{
+    const raw=await input.arrayBuffer();
+    if(task!==generation)return;
+    const parsed=parseFile(input.name,new TextDecoder('utf-8',{fatal:true}).decode(raw));
+    if(baseline) previous=parsed;
+    else {current=parsed;file=input.name}
+    refresh();
+    message(parsed.size?'':'No entries were found in the selected file. Check the scope below.',!parsed.size);
+  }catch{
+    if(task!==generation)return;
+    message('Could not review the '+(baseline?'previous':'current')+' file. Check for unsupported formats, duplicate entries or encoding issues. '+scopes.get(input.name),true);
+  }
+}
+for(const [button,id] of [['choose','current'],['baseline','previous']]) {
+  el(button).onclick=()=>el(id).click();
+  el(id).onchange=()=>{const items=Array.from(el(id).files);el(id).value='';if(items.length)loadFile(items,id==='previous')};
+}
+for(const name of ['dragover','drop']) window.addEventListener(name,e=>e.preventDefault());
+el('drop').ondragover=()=>el('drop').classList.add('over');
+el('drop').ondragleave=()=>el('drop').classList.remove('over');
+el('drop').ondrop=e=>{el('drop').classList.remove('over');loadFile(e.dataTransfer.files)};
+el('reset').onclick=clearFiles;
+el('remove').onclick=()=>{generation++;previous=null;message('');refresh()};
+el('sample').onclick=()=>{
+  generation++;example=true;file='requirements.txt';
+  const pin='demo-payments==1.0 --hash=sha256:';
+  previous=parseFile(file,pin+'a'.repeat(64)+'\ndemo-legacy==2.0');
+  current=parseFile(file,pin+'b'.repeat(64)+'\ndemo-helper>=1');
+  refresh();message('Fictional example. A recorded hash changed even though the version stayed the same.');
+};
+el('search').oninput=el('filter').onchange=()=>{visible=100;display()};
+el('more').onclick=()=>{visible+=100;display()};
+el('export').onclick=()=>{
+  if(!current)return;
+  const data={schema_version:1,scope:'local-declaration-review',file,example,comparison:!!previous,
+    advisories_checked:false,artifact_contents_checked:false,install_authorized:false,entries:rows};
+  const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=u;a.download='adg-review.json';
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);
+  message('Report prepared. It includes package names and versions. Keep private project reports local.');
+};
+</script>
+</body>
+</html>
