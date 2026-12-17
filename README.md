@@ -1,99 +1,181 @@
-# Agent Dependency Guard
+<p align="center">
+  <img src="docs/assets/adg-logo.png" width="112" height="112" alt="ADG owl guarding a software package">
+</p>
 
-**Review what a coding agent wants to install.** Open a dependency file locally, see what changed, and check which Python packages would write into protected imports. ADG runs offline by default. No account or API key is required.
+<h1 align="center">Agent Dependency Guard</h1>
 
-[Download the offline file reviewer](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-review.html) · [Get the CLI](https://github.com/Dracoonghost/agent-dependency-guard/releases/tag/v0.2.0-alpha.6) · [Watch the 18-second walkthrough](docs/assets/demo.mp4)
+<p align="center">
+  <strong>Review dependency changes from AI coding agents before installation.</strong><br>
+  ADG compares lockfiles, checks for known vulnerabilities and flags unexpected Python import providers.
+</p>
 
-| Start here | What you can check |
+<p align="center">
+  <a href="https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-review.html"><strong>Download the offline reviewer</strong></a>
+  &nbsp;·&nbsp; <a href="#install-the-cli">Install the CLI</a>
+  &nbsp;·&nbsp; <a href="#connect-a-coding-agent">Connect an agent</a>
+  &nbsp;·&nbsp; <a href="https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/demo.mp4">Watch the 18-second walkthrough</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Dracoonghost/agent-dependency-guard/releases/tag/v0.2.0-alpha.6">v0.2.0-alpha.6</a>
+  &nbsp;·&nbsp; <a href="LICENSE">Apache 2.0</a>
+  &nbsp;·&nbsp; Offline by default &nbsp;·&nbsp; No account or API key
+</p>
+
+## Why check before installing?
+
+A coding agent can add one dependency and pull in several more. One of those packages could put files inside a Python library you trust, even if none of your `import` lines change.
+
+A hash tells you whether the downloaded file matches the one you pinned. An advisory lookup tells you about known issues with that version. **ADG also asks whether that package is allowed to put code there.**
+
+ADG inspects a supported Python package archive (a *wheel*) without running its code. If a package violates your ownership policy, the report identifies the unexpected provider, the file it ships and the expected owner. With an [ADG lock](docs/targets.md), you can trace the dependency back to the package that introduced it.
+
+> In a [reproducible offline test](docs/ownership-pilot.md), both packages matched their pinned hashes. ADG flagged the conflict only when the ownership rule was enabled. The test uses inert packages and simulated advisory data.
+
+## Start with your project
+
+| What you want to know | Where to start |
 |---|---|
-| [Open a local file in your browser](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-review.html) | Compare two versions or review one file for changes worth investigating. No installation required. |
-| `adg check` or `adg ui` | Review the [supported files](docs/coverage.md) in your current directory in the terminal or a browser. |
-| `adg check requirements.txt --wheelhouse ./wheels` | Inspect matching local Python wheels and flag unexpected import providers. |
+| What did my agent change? | [Compare two dependency files](#compare-files-in-your-browser) locally. Review added packages, changed versions and recorded hashes. |
+| What would a Python package put in my environment? | [Inspect the wheels](#check-your-project) for unexpected imports, overlapping files and hash mismatches. |
+| Which versions need investigation? | [Check a lockfile](docs/coverage.md) against cached advisories or explicitly request public lookups. |
+| Can my agent explain the findings? | [Share a read-only report over MCP](#connect-a-coding-agent) and ask which dependency needs attention. |
 
-![ADG flags demo-helper because it puts helper.py under demo_sdk, an import reserved for demo-sdk.](docs/assets/ownership.svg)
+ADG reports a decision. You control installation. The current release does not intercept package managers or automatically approve installs.
 
-Your app depends on `demo-helper`. Inside that package, ADG finds `demo_sdk/helper.py`. Only `demo-sdk` is allowed to supply that import under the example policy. ADG reports **BLOCK** even when no advisory identifies the conflict.
+## Compare files in your browser
 
-> **Testing prerelease · v0.2.0-alpha.6**
-> ADG reports findings and exits with a status code. It does not intercept pip or grant permission to install. Scans are offline by default.
+1. Save [adg-review.html](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-review.html) and open it in your browser.
+2. Drop in the current file. Choose **Add previous version** and select the same filename from an earlier checkout.
+3. Review the changes. Choose **Save JSON report** to keep a copy.
 
-## Quickstart
+The page supports `requirements.txt`, `package.json`, `package-lock.json`, `go.sum`, `composer.lock` and `packages.lock.json`. It compares [selected fields](docs/coverage.md#standalone-browser-review) locally. Use the CLI for wheel inspection and advisory checks.
 
-### Review your own files without installing software
+## Install the CLI
 
-1. Save [adg-review.html](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-review.html) and open the saved file in a modern browser.
-2. Drop in `requirements.txt`, `package.json`, `package-lock.json`, `go.sum`, `composer.lock` or `packages.lock.json`.
-3. Optionally choose **Add previous version** and select the same file from an earlier checkout. Review additions, removals, version changes and changes to recorded hashes. Use **Save JSON report** for a local copy.
-
-The page never runs package scripts or sends queries. It compares selected file entries. The CLI handles wheel contents, import ownership and advisory checks. See [file formats and limits](docs/coverage.md#standalone-browser-review).
-
-For a fictional Python ownership example, open the [interactive CLI demo](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-demo.html). The unexpected provider triggers a BLOCK. The expected owner and permitted shared namespace trigger ALLOW.
-
-### Install the CLI on macOS or Linux
-
-With [Rust and Cargo](https://rustup.rs/) 1.94 or newer, paste this into Terminal. Cargo builds the tagged source locally. The first build needs internet access.
+On macOS or Linux with [Rust and Cargo](https://rustup.rs/) 1.94 or newer, build the tagged prerelease. The first build needs internet access.
 
 ```sh
 cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --tag v0.2.0-alpha.6 --locked --features mcp agent-dependency-guard
 ```
 
-[Prebuilt downloads and checksums](docs/install.md#prebuilt-downloads) are available for Apple silicon and Linux x86-64. The Mac binary lacks Apple Developer ID signing and notarization. If macOS blocks it, keep protections enabled and use the Cargo command above.
+Run `adg --version` and `adg doctor`. Look for `0.2.0-alpha.6` and a **PASS** from the offline self-test.
 
-### Check your installation
+[Prebuilt ZIPs and checksums](docs/install.md#prebuilt-downloads) are available for Apple silicon and Linux x86-64. The Mac binary lacks Apple Developer ID signing and notarization. If macOS blocks it, keep protections enabled and use Cargo.
 
-```sh
-adg --version
-adg doctor
-adg demo
-adg ui --demo
-```
+## Check your project
 
-Expect version `0.2.0-alpha.6`, a **PASS** from the offline self-test and **ALLOW → BLOCK → ALLOW** in the terminal. The last command opens the browser example. The demo succeeds when it detects the intentional conflict.
-
-### Review your own project
-
-Open Terminal in the folder containing your manifest or lockfile.
+Run these commands in the directory containing your dependency files. For a monorepo, run them in each service directory.
 
 ```sh
 adg check
 adg ui
 ```
 
-`adg check` reports each supported input and prints the next step. Use `adg init` for discovery only. `adg ui` creates a searchable, local HTML snapshot. Choose the file under **Review input**. Rerun after edits. Reports may contain private dependency names.
+The terminal lists the files it reviewed. The browser lets you switch between them under **Review input**. Rerun after edits to refresh the snapshot.
 
-| What you want to check | Command | What to look for |
-|---|---|---|
-| Python declarations | `adg scan .` | Packages, constraints and missing evidence |
-| Local Python wheels | `adg inspect ./wheels/*.whl --json` | File collisions, ownership and RECORD checks |
-| A lockfile from another ecosystem | `adg audit package-lock.json` | Listed versions and available advisory evidence |
-| Changes in a trusted Git checkout | `adg diff` | Differences from HEAD for the selected Python input |
-| Agent setup | `adg connect codex --audit Cargo.lock` | Read-only MCP configuration printed to the terminal |
+<details>
+<summary><strong>Choose a more specific check</strong></summary>
 
-Use your own supported filename with `audit` or `connect`. For Claude Code, Cursor or Gemini CLI, substitute `claude`, `cursor` or `gemini` for `codex`. [MCP setup](docs/cli.md#read-only-mcp) covers Python review locks and client settings.
+| Task | Command |
+|---|---|
+| Discover files without scanning | `adg init` |
+| Match a Python manifest to local wheels | `adg check requirements.txt --wheelhouse ./wheels` |
+| Inspect wheel files together | `adg inspect ./wheels/*.whl --json` |
+| Verify a Python dependency graph and pinned hashes | `adg plan review.json --json` |
+| Review versions in an npm lockfile | `adg audit package-lock.json` |
+| Compare a Python manifest with Git HEAD in a trusted checkout | `adg diff` |
 
-**Why does my first project scan say UNKNOWN?** Required advisory evidence is often missing offline. A manifest also cannot show which files a wheel contains. Read the findings to see which checks need more information. The browser export can succeed even when a report contains a block.
+</details>
 
-## Understand the result
+**Python** · ADG checks import ownership in [supported pure Python wheels](docs/projects.md). The [default policy](examples/default.toml) reserves `openai` and `anthropic` for the packages of the same name. To protect your own imports, copy the policy, add your owners and pass the trusted file to `adg inspect`, `adg scan` or `adg plan` using `--policy`. These rules express your expectations. They do not verify publisher identity.
 
-| Scan exit | Decision | Next step |
-|---:|---|---|
-| 0 | **ALLOW** | Check the report scope and coverage before relying on the result. |
-| 10 | **REVIEW** | Investigate the finding and verify the expected package. |
-| 11 | **BLOCK** | Stop the managed workflow and resolve the conflict. |
-| 12 | **UNKNOWN** | Supply missing evidence or address unsupported input. |
-| 2 | **Input error** | Check command arguments, policy and file access. |
+**Other ecosystems** · For JavaScript, JVM, Ruby, Rust, Go, PHP and .NET projects, ADG lists locked versions and checks available advisory evidence. See [supported formats and limits](docs/coverage.md).
 
-For CI, require a valid report, the intended scope and a zero scan exit code. Every scan report sets `install_authorized` to `false`. A passing result cannot establish that code is harmless.
+## Connect a coding agent
 
-## Go further
+Give Codex, Claude Code, Cursor or Gemini CLI a read-only snapshot of one lockfile through the Model Context Protocol (MCP). In a trusted project, run the command that matches your client and input.
 
-- **Match a project to local wheels.** Run `adg scan . --wheelhouse ./wheels --json` for a supported Python manifest. Use `adg plan review.json --json` with an [ADG lock](docs/targets.md) to trace parents, version constraints, extras and supported markers. See [project review and offline resolution](docs/projects.md).
-- **Protect an import.** Copy the [default policy](examples/default.toml), add an owner and select the trusted file with `--policy`. The sample reservations express policy choices. They do not prove publisher identity.
-- **Check public packages.** [Public lookups](docs/cli.md#public-lookups) send package information to OSV and can fetch Python artifacts from PyPI. Keep private inputs offline. ADG requires no account or API key.
-- **Check coverage.** Python artifact review supports selected pure wheels with numeric versions. Other [supported ecosystems](docs/coverage.md) get inventory and advisory checks only. Read the [validation results](docs/validation.md) and [security boundaries](SECURITY.md) before deployment.
+```sh
+adg connect codex --audit Cargo.lock
+adg connect claude --audit package-lock.json
+adg connect cursor --audit pnpm-lock.yaml
+adg connect gemini --audit gradle.lockfile
+```
 
-## Give feedback
+For a Python review, use `--lock review.json` in place of `--audit FILE`. The command prints configuration. Review it, add the ADG entry to your [client settings](docs/cli.md#read-only-mcp) and restart the client. Try this request in the agent.
 
-For a reproducible issue, include the output of `adg --version`, your OS and architecture, the command, the expected result and what happened. Use a fictional input and remove local paths, secrets and private package names. [Report sensitive issues privately](SECURITY.md#reporting-and-preview-limitations).
+> Call `get_policy_decision`. Explain the finding, what evidence is missing and what I should review before installing anything.
 
-[CLI reference](docs/cli.md) · [Contribute](CONTRIBUTING.md) · [Identity proposals](registry/pypi/README.md) · [Review rules](rules/README.md) · [Changelog](CHANGELOG.md) · [Governance](GOVERNANCE.md) · [Apache 2.0 license](LICENSE)
+The server reads the selected input at startup. Restart it after changing the file. Your client may send package names and results to its model provider.
+
+## Read a decision
+
+<img align="right" src="docs/assets/adg-mascot.png" width="130" height="130" alt="The ADG owl inspecting a package">
+
+**Why did my first scan return UNKNOWN?** A manifest alone cannot show the files a package ships. An offline scan may also lack fresh advisory data. Check the reported reason and supply the missing evidence.
+
+[Optional public lookups](docs/cli.md#public-lookups) send package details to OSV and may fetch Python artifacts from PyPI. Keep private names and reports local.
+
+<br clear="right">
+
+| Scan result | Exit | Next step |
+|---|---:|---|
+| **ALLOW** | 0 | Confirm the report covers the intended inputs and checks. |
+| **REVIEW** | 10 | Investigate the finding before proceeding. |
+| **BLOCK** | 11 | Stop and resolve the conflict. |
+| **UNKNOWN** | 12 | Supply missing evidence or address unsupported input. |
+| Input error | 2 | Check arguments, policy and file access. |
+
+In CI, require a valid report, the intended scope and a zero **scan** exit code. HTML export only confirms that the file was written. Scan reports set `install_authorized` to `false`. Read the [security boundaries](SECURITY.md) before relying on a result.
+
+## See an ownership conflict
+
+```sh
+adg demo
+adg ui --demo
+```
+
+The offline example uses fictional packages. `sample-app` depends on `demo-helper`, which includes a file under `demo_sdk`. The [example policy](examples/demo.toml) reserves that import for `demo-sdk`.
+
+![The expected owner demo-sdk supplies demo_sdk/__init__.py and passes. The dependency demo-helper supplies demo_sdk/helper.py and triggers BLOCK.](docs/assets/ownership.svg)
+
+The final case shows two packages sharing a namespace under an explicit rule. All three checks run without installing packages. You can also [open the interactive example](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-demo.html) in your browser.
+
+<details>
+<summary><strong>Reproduce the block with actual wheel files</strong></summary>
+
+From a trusted ADG source checkout with Python 3, generate inert wheels in a new temporary directory. The example policy turns off advisory lookups for these fixtures only.
+
+```sh
+wheels="$(mktemp -d)"
+python3 examples/fixtures.py "$wheels"
+adg --policy examples/demo.toml plan "$wheels/review.json"
+```
+
+Expect exit `11`. The report traces the dependency and explains the conflict.
+
+```text
+sample-app==1.0 -> demo-helper==1.0
+[import.reserved] demo-helper — demo_sdk.helper reserved for demo-sdk
+```
+
+Compare that result with the expected owner by itself. This separate check should exit `0`.
+
+```sh
+adg --policy examples/demo.toml inspect "$wheels/demo_sdk-1.0-py3-none-any.whl"
+```
+
+To see **REVIEW** (exit `10`), enable the [example rule pack](rules/example.toml) on that same wheel. The rule asks a person to check the protected import even when its owner matches.
+
+```sh
+adg --policy examples/demo.toml --rules rules/example.toml inspect "$wheels/demo_sdk-1.0-py3-none-any.whl"
+```
+
+</details>
+
+## Help improve ADG
+
+[Contribute a test or mapping](CONTRIBUTING.md), [propose an import owner](registry/pypi/README.md) or [review a rule](rules/README.md). For a bug report, include your ADG version, OS, architecture, command and a minimal fictional example. Remove secrets and private paths. [Report sensitive issues privately](SECURITY.md#reporting-and-preview-limitations).
+
+[CLI reference](docs/cli.md) · [Coverage](docs/coverage.md) · [Validation](docs/validation.md) · [Changelog](CHANGELOG.md) · [Governance](GOVERNANCE.md) · [License](LICENSE)
