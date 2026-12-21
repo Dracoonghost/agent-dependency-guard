@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 import pwd
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -64,33 +63,78 @@ def verify():
         (vault/"policy.toml").write_bytes((ROOT/"examples/default.toml").read_bytes())
         wheel=make(vault,"sample",["sample.py"])
         evidence(cache,"advisories:sample==1.0",{})
+        runtime=Path("/usr/bin/python3")
+        version=subprocess.check_output([runtime,"-I","-S","-c",
+            "import sys; print('.'.join(map(str, sys.version_info[:3])))"],text=True).strip()
+        binding=dict(guest_uid=guest.pw_uid,python_full_version=version,
+                     interpreter_sha256=hashlib.sha256(runtime.read_bytes()).hexdigest())
+        managed=vault/"managed.json"
+        managed.write_text(json.dumps(binding))
+        root.chmod(0o711)
         lock=dict(schema_version=1,roots=["sample==1.0"],
-                  target=dict(python_full_version=".".join(map(str,sys.version_info[:3])),sys_platform="linux"),
+                  target=dict(python_full_version=version,sys_platform="linux"),
                   wheels=[dict(filename=wheel.name,sha256=hashlib.sha256(wheel.read_bytes()).hexdigest())])
         (vault/"review.json").write_text(json.dumps(lock))
         def operator(*args):
             return json.loads(isolated(os.getuid(),os.getgid(),ADG,"stage","--vault",vault,*args))
+        tree=root/"site-packages"
+        def refused(*args):
+            try:
+                operator(*args)
+            except subprocess.CalledProcessError as err:
+                assert err.returncode==2
+                return
+            raise AssertionError("Expected refusal")
+        # The declared worker must differ from the guest, with a pinned interpreter.
+        for change in [dict(guest_uid=os.getuid()),dict(interpreter_sha256="0"*64),
+                       dict(python_full_version="3.0.0")]:
+            managed.write_text(json.dumps({**binding,**change}))
+            refused("review")
+        managed.write_text(json.dumps(binding))
+        bad=make(vault,"helper",["openai/extra.py"])
+        unsafe=dict(lock,roots=["helper==1.0"],wheels=[dict(filename=bad.name,
+                    sha256=hashlib.sha256(bad.read_bytes()).hexdigest())])
+        evidence(cache,"advisories:helper==1.0",{})
+        (vault/"review.json").write_text(json.dumps(unsafe))
+        refused("review")
+        assert not tree.exists()
+        (vault/"review.json").write_text(json.dumps(lock))
         review=operator("review")
         # Independent fixture expectations, never automatically approve real inputs.
         with ZipFile(wheel) as z:
             expected={n:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist()}
         assert review["files"]==expected and review["report"]["decision"]=="ALLOW"
+        assert review["report"]["checks"]["guest-uid"]==str(guest.pw_uid)
+        invalid=operator("approve",review["plan"])["receipt"]
+        operator("prepare",invalid)
+        (vault/invalid/"tree"/"extra.py").write_text("# unused")
+        refused("publish",invalid)
+        assert not tree.exists()
+        replacement=operator("approve",review["plan"])["receipt"]
+        operator("prepare",replacement)
+        managed.write_text(json.dumps({**binding,"guest_uid":guest.pw_uid+1}))
+        refused("publish",replacement)
+        assert not tree.exists()
+        managed.write_text(json.dumps(binding))
+        refused("publish",replacement)
         token=operator("approve",review["plan"])["receipt"]
         receipt=vault/token
         assert operator("prepare",token)["outcome"]=="verified-inactive"
         assert operator("verify",token)["outcome"]=="rechecked-inactive"
-        tree=root/"site-packages"
-        shutil.copytree(receipt/"tree",tree)
+        result=operator("publish",token)
+        assert result["outcome"]=="published-read-only" and result["plan"]==review["plan"]
+        refused("publish",token)
+        duplicate=operator("approve",review["plan"])["receipt"]
+        operator("prepare",duplicate)
+        refused("publish",duplicate)
         assert {str(p.relative_to(tree)):hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in tree.rglob("*") if p.is_file()}==expected
-        for p in tree.rglob("*"):
-            p.chmod(0o555 if p.is_dir() else 0o444)
-        tree.chmod(0o555)
+        assert all((p.stat().st_mode & 0o777)==(0o555 if p.is_dir() else 0o444)
+                   for p in tree.rglob("*"))
         workspace=root/"workspace"
         workspace.mkdir()
         # The guest owns only the throwaway project. The runner owns its parent.
         subprocess.run(["sudo","-n","/usr/bin/chown",f"{guest.pw_uid}:{guest.pw_gid}",workspace],check=True)
-        root.chmod(0o711)
         try:
             isolated(guest.pw_uid,guest.pw_gid,"/usr/bin/python3","-I","-B","-S","-c",
                      PROBE,vault,receipt,tree,workspace)

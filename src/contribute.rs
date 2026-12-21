@@ -144,6 +144,7 @@ impl Entry {
             requires: vec![],
             extras: BTreeSet::new(),
             requires_python: None,
+            signals: Default::default(),
             concerns: BTreeSet::new(),
         };
         let other = if self.distribution == "adg-test-peer" {

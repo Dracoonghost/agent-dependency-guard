@@ -5,17 +5,44 @@ permissions:
 jobs:
   scanner:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15]
-        toolchain: ["1.94.0", stable]
+        toolchain: ["1.95.0", stable]
+        # Link the download against glibc 2.35. Newer weak pidfd imports
+        # produce loader warnings on Debian 12, including for allowed hooks.
+        include:
+          - os: ubuntu-22.04
+            toolchain: stable
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      - name: Use a preinstalled Python with tomllib on Jammy
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          for py in "$RUNNER_TOOL_CACHE"/Python/3.1[2-4].*/x64/bin; do
+            if [ -x "$py/python3" ] && "$py/python3" -I -c 'import tomllib, hashlib; assert hasattr(hashlib, "file_digest")'; then
+              "$py/python3" --version
+              echo "$py" >> "$GITHUB_PATH"
+              exit 0
+            fi
+          done
+          exit 1
       - run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component clippy,rustfmt
       - run: rustup override set ${{ matrix.toolchain }}
+      - name: Confirm native runner and compiler target
+        run: |
+          uname -sm
+          rustc -vV
+          case "$(uname -sm)" in
+            "Darwin arm64") host=aarch64-apple-darwin ;;
+            "Linux x86_64") host=x86_64-unknown-linux-gnu ;;
+            *) exit 1 ;;
+          esac
+          test "$(rustc -vV | awk '/^host:/ {print $2}')" = "$host"
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-features --all-targets -- -D warnings
       - run: cargo test --locked --all-features
@@ -49,23 +76,52 @@ jobs:
           fi
         shell: bash
       - run: cargo build --locked --all-features
+      - name: Check the executable fits the staging digest limit
+        run: |
+          bytes=$(wc -c < target/debug/adg)
+          echo "All-feature CLI size $bytes bytes"
+          test "$bytes" -le 134217728
       - run: python3 tests/test_staging.py
       - run: python3 tests/test_mcp.py
       - run: python3 tests/test_connect.py
-      - name: Verify staging with a separate Linux guest
+      - run: python3 tests/test_agent_flow.py
+      - run: python3 tests/test_detection.py
+      - run: python3 tests/test_indicator_accuracy.py
+      - run: python3 tests/test_phase1.py
+      - run: python3 tests/test_behavior.py
+      - run: python3 tests/test_threat_library.py
+      - run: python3 tests/test_remote_workflows.py
+      - run: python3 tests/test_source_guards.py
+      - run: python3 tests/test_notices.py
+      - run: python3 tests/test_git_protection.py
+      - name: Verify managed handoff with a separate Linux guest
         if: matrix.os == 'ubuntu-24.04' && matrix.toolchain == 'stable' && github.event_name == 'push'
         run: python3 tests/isolated_linux.py
       - name: Build and smoke-test the CLI preview
         id: preview
-        if: matrix.toolchain == 'stable' && github.event_name == 'push'
+        if: matrix.os != 'ubuntu-24.04' && matrix.toolchain == 'stable' && github.event_name == 'push'
         run: |
-          cargo build --release --locked --features mcp
+          sh packaging/build-preview.sh
           bundle=$(sh packaging/bundle.sh)
           sh tests/test_bundle.sh "$bundle"
           sh tests/test_preview.sh "$bundle"
+          if [ "$RUNNER_OS" = Linux ]; then
+            # Account for weak imports too. They can still write to stderr.
+            readelf --version-info "$bundle/adg" > "$RUNNER_TEMP/version-info"
+            python3 -I - "$RUNNER_TEMP/version-info" <<'PY'
+          from pathlib import Path
+          import re, sys
+          versions = re.findall(r'GLIBC_(\d+)\.(\d+)', Path(sys.argv[1]).read_text())
+          highest = max((int(a), int(b)) for a, b in versions)
+          print("Highest glibc requirement", highest)
+          if highest > (2, 35):
+              raise SystemExit("Linux preview exceeds glibc 2.35")
+          PY
+            ADG="$bundle/adg" python3 tests/test_agent_flow.py
+          fi
           echo "dir=$bundle" >> "$GITHUB_OUTPUT"
       - name: Keep the tested CLI preview for 14 days
-        if: matrix.toolchain == 'stable' && github.event_name == 'push'
+        if: matrix.os != 'ubuntu-24.04' && matrix.toolchain == 'stable' && github.event_name == 'push'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: adg-${{ runner.os }}-${{ runner.arch }}

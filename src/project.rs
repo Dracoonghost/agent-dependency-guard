@@ -102,7 +102,11 @@ impl Inventory {
         );
         Ok(())
     }
-    fn parse(name: &str, bytes: &[u8]) -> Result<Self> {
+    pub fn parse(name: &str, bytes: &[u8]) -> Result<Self> {
+        ensure!(
+            FILES.contains(&name) && bytes.len() <= LIMIT,
+            "unsupported project input"
+        );
         let text = std::str::from_utf8(bytes)?;
         let mut inv = Self {
             manifest: name.into(),
@@ -369,9 +373,20 @@ pub fn scan(
     p: &crate::Policy,
     r: &mut crate::Report,
 ) -> Result<Vec<wheel::Wheel>> {
+    scan_inventory(Inventory::load(path)?, wheelhouse, sources, lookup, p, r)
+}
+
+/// Review an already parsed manifest, including one read directly from a Git blob.
+pub fn scan_inventory(
+    inv: Inventory,
+    wheelhouse: Option<&Path>,
+    sources: &crate::sources::Sources,
+    lookup: bool,
+    p: &crate::Policy,
+    r: &mut crate::Report,
+) -> Result<Vec<wheel::Wheel>> {
     use crate::Decision;
     r.scope = "project-inventory-only";
-    let inv = Inventory::load(path)?;
     r.checks.insert(
         "manifest".into(),
         format!("{} · {} declarations", inv.manifest, inv.packages.len()),
@@ -417,6 +432,14 @@ pub fn scan(
         }
         // A manifest alone is enough to review spelling, never import ownership.
         r.review_spelling(n, p);
+        // Inventory limits or an unpinned sibling must not suppress a known
+        // cached advisory. Keep the public lookup boundary unchanged.
+        if lookup
+            && sources.offline()
+            && let Some(version) = &item.version
+        {
+            sources.advisory(n, version, p, r);
+        }
         if item.version.is_none() {
             r.finding(
                 Decision::Unknown,
@@ -435,14 +458,16 @@ pub fn scan(
             &format!("{} packages, limit {max}", inv.packages.len()),
             "Use a smaller input or supply a local wheelhouse for up to 100 pins.",
         );
-    } else if !unresolved && r.decision != Decision::Block {
+    } else if (!unresolved || sources.offline()) && r.decision != Decision::Block {
         for (n, item) in &inv.packages {
-            let v = item.version.as_deref().context("pin")?;
+            let Some(v) = item.version.as_deref() else {
+                continue;
+            };
             if inv.manifest.ends_with(".lock") && item.hashes.is_empty() {
                 r.finding(Decision::Unknown,"project.no-pure-wheel",n,v,"No supported pure wheel was listed in the lock. Review the native or source artifact separately.");
                 continue;
             }
-            if lookup {
+            if lookup && !sources.offline() {
                 sources.advisory(n, v, p, r);
             }
             if r.decision == Decision::Block {

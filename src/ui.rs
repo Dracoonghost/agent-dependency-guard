@@ -19,7 +19,7 @@ fn report(
     let mut items = vec![];
     let mut reports = vec![];
     if !demo_only {
-        let result = check::collect(path, wheelhouse, cache.clone(), now)?;
+        let result = check::collect(path, wheelhouse, cache.clone(), now, None)?;
         items = result.items;
         reports = result.reports;
     }

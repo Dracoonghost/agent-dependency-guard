@@ -17,7 +17,9 @@ Run `adg` in a project directory. The same discovery is available as `adg init P
 | PHP | composer.lock | Packages and dev packages with numeric release versions, including a leading v |
 | .NET | packages.lock.json v1/v2 | Direct, transitive and centrally pinned packages across targets. Project references are excluded. |
 
-The seven non-Python ecosystems share an **advisory-only** check. It trusts the listed identities, performs no package downloads and cannot establish the active graph, package origin, hash integrity, import ownership or installation safety. Python policy and rule overrides are rejected for this check. Invalid or unsupported files return exit 2. Limit each input to 8 MiB and 5,000 unique versions.
+In alpha.7, `adg check` and `adg ui` also include [npm metadata and source indicators](pre-push.md#inspect-a-file). Partial npm lock inventories retain supported registry findings offline and report missing coverage.
+
+The seven non-Python ecosystems share an **advisory-only** check through `adg audit`. It trusts the listed identities, performs no package downloads and cannot establish the active graph, package origin, hash integrity, import ownership or installation safety. Python policy and rule overrides are rejected for this check. Invalid or unsupported files return exit 2. Limit each input to 8 MiB and 5,000 unique versions.
 
 ## Try it offline
 

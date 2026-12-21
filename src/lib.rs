@@ -1,12 +1,15 @@
 #![forbid(unsafe_code)]
 //! Read-only Python wheel review. A report is never an installation credential.
 mod archive;
+pub mod assessment;
+pub use assessment::Assessment;
 pub mod lock;
 mod markers;
 pub mod project;
 mod requirements;
 pub mod resolve;
 pub mod rules;
+pub mod signals;
 pub mod sources;
 #[cfg(all(unix, feature = "staging"))]
 pub mod staging;
@@ -34,10 +37,24 @@ pub fn digest(b: &[u8]) -> String {
 }
 pub fn bounded(path: &Path, max: usize) -> Result<Vec<u8>> {
     ensure!(path.symlink_metadata()?.is_file(), "regular file required");
+    #[cfg(unix)]
+    let file = {
+        use rustix::fs::{Mode, OFlags, open};
+        std::fs::File::from(open(
+            path,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?)
+    };
+    #[cfg(not(unix))]
+    let file = std::fs::File::open(path)?;
+    let meta = file.metadata()?;
+    ensure!(
+        meta.is_file() && meta.len() <= max as u64,
+        "regular bounded file required"
+    );
     let mut b = Vec::new();
-    std::fs::File::open(path)?
-        .take(max as u64 + 1)
-        .read_to_end(&mut b)?;
+    file.take(max as u64 + 1).read_to_end(&mut b)?;
     ensure!(b.len() <= max, "size limit");
     Ok(b)
 }
@@ -84,6 +101,25 @@ pub struct Policy {
     pub rules: Vec<rules::Rule>,
 }
 impl Policy {
+    pub fn similar_owners(&self, name: &str) -> BTreeSet<&str> {
+        self.owners
+            .values()
+            .map(String::as_str)
+            .filter(|n| similar(name, n))
+            .collect()
+    }
+
+    pub fn owner_of(&self, module: &str) -> Option<&str> {
+        let folded = module.to_ascii_lowercase();
+        let mut part = folded.as_str();
+        loop {
+            if let Some(owner) = self.owners.get(part) {
+                return Some(owner);
+            }
+            part = part.rsplit_once('.')?.0;
+        }
+    }
+
     pub fn parse(s: &str) -> Result<Self> {
         let p: Self = toml::from_str(s)?;
         ensure!(
@@ -149,6 +185,7 @@ pub struct Report {
     pub evaluated_at: u64,
     pub policy_sha256: String,
     pub decision: Decision,
+    pub assessment: Assessment,
     pub findings: Vec<Finding>,
     pub wheels: Vec<Wheel>,
     pub checks: BTreeMap<String, String>,
@@ -164,7 +201,12 @@ fn within(name: &str, parent: &str) -> bool {
             .is_some_and(|s| s.starts_with('.'))
 }
 fn similar(a: &str, b: &str) -> bool {
-    if a == b || a.len().abs_diff(b.len()) > 1 || a.len().min(b.len()) < 4 {
+    if !a.is_ascii()
+        || !b.is_ascii()
+        || a == b
+        || a.len().abs_diff(b.len()) > 1
+        || a.len().min(b.len()) < 4
+    {
         return false;
     }
     let (a, b) = if a.len() > b.len() { (b, a) } else { (a, b) };
@@ -187,6 +229,7 @@ impl Report {
             evaluated_at: now,
             policy_sha256: digest(&serde_json::to_vec(p).expect("serializable policy")),
             decision: Decision::Allow,
+            assessment: Assessment::default(),
             findings: vec![],
             wheels: vec![],
             checks: BTreeMap::from([
@@ -207,18 +250,33 @@ impl Report {
         evidence: &str,
         remedy: &'static str,
     ) {
+        self.assessment.finding(rule, d);
         self.decision = self.decision.max(d);
+        let finding = || Finding {
+            rule,
+            decision: d,
+            subject: subject.into(),
+            evidence: evidence.chars().take(512).collect(),
+            remedy,
+        };
         if self.findings.len() < 500 {
-            self.findings.push(Finding {
-                rule,
-                decision: d,
-                subject: subject.into(),
-                evidence: evidence.chars().take(512).collect(),
-                remedy,
-            });
+            self.findings.push(finding());
         } else {
+            // Keep evidence for a hard decision even after a long list of gaps.
+            if d == Decision::Block
+                && let Some(slot) = self
+                    .findings
+                    .iter_mut()
+                    .rev()
+                    .find(|f| f.decision != Decision::Block)
+            {
+                *slot = finding();
+            }
             self.checks
                 .insert("findings".into(), "truncated at 500".into());
+            // This limit affects the display. Each finding already contributed
+            // to the right evidence category, even on advisory-only requests.
+            self.assessment.findings_truncated = true;
             self.decision = self.decision.max(Decision::Unknown);
         }
     }
@@ -231,17 +289,15 @@ impl Report {
             "Supply supported inputs and fresh evidence, then retry.",
         )
     }
-    fn review_spelling(&mut self, name: &str, policy: &Policy) {
-        for official in policy.owners.values().collect::<BTreeSet<_>>() {
-            if similar(name, official) {
-                self.finding(
-                    Decision::Review,
-                    "name.similar",
-                    name,
-                    &format!("Spelling resembles the configured owner {official}."),
-                    "Confirm the intended distribution with its maintainer before installing.",
-                );
-            }
+    pub fn review_spelling(&mut self, name: &str, policy: &Policy) {
+        for official in policy.similar_owners(name) {
+            self.finding(
+                Decision::Review,
+                "name.similar",
+                name,
+                &format!("Spelling resembles the configured owner {official}."),
+                "Confirm the intended distribution with its maintainer before installing.",
+            );
         }
     }
     pub fn evaluate(&mut self, p: &Policy, mut wheels: Vec<Wheel>) {
@@ -257,12 +313,16 @@ impl Report {
                 format!("{} enabled", p.rules.len()),
             );
         }
+        self.checks.insert(
+            "static-malware-analysis".into(),
+            "bounded source indicators and embedded YARA-X signatures".into(),
+        );
         let mut files = BTreeMap::new();
         let mut names = BTreeSet::new();
         let mut roots: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut modules = BTreeMap::new();
-        let reserved: BTreeMap<_, _> = p.owners.iter().map(|(k, v)| (k.as_str(), v)).collect();
         for w in &wheels {
+            self.assessment.scanned(w.signals.signatures);
             for rule in &p.rules {
                 rule.evaluate(w, self);
             }
@@ -300,6 +360,15 @@ impl Report {
             {
                 self.review_spelling(n, p);
             }
+            for signal in &w.signals.findings {
+                self.finding(
+                    signal.decision,
+                    signal.rule,
+                    &format!("{}!{}", w.filename, signal.subject),
+                    &signal.evidence,
+                    signal.remedy,
+                );
+            }
             for reason in &w.concerns {
                 self.incomplete("layout.unsupported", reason);
             }
@@ -320,25 +389,16 @@ impl Report {
                     .entry(root.to_ascii_lowercase())
                     .or_default()
                     .insert(n.clone());
-                let folded = module.to_ascii_lowercase();
-                let mut part = folded.as_str();
-                loop {
-                    if let Some(owner) = reserved.get(part)
-                        && *owner != n
-                    {
-                        self.finding(
-                            Block,
-                            "import.reserved",
-                            n,
-                            &format!("{module} reserved for {owner}"),
-                            "Remove the unexpected provider or verify ownership independently.",
-                        );
-                        break;
-                    }
-                    let Some((prefix, _)) = part.rsplit_once('.') else {
-                        break;
-                    };
-                    part = prefix;
+                if let Some(owner) = p.owner_of(module)
+                    && owner != n
+                {
+                    self.finding(
+                        Block,
+                        "import.reserved",
+                        n,
+                        &format!("{module} reserved for {owner}"),
+                        "Remove the unexpected provider or verify ownership independently.",
+                    );
                 }
             }
             for path in &w.files {
@@ -389,6 +449,20 @@ impl Report {
                         "Verify namespace declarations.",
                     );
                 }
+            }
+        }
+        for (path, provider) in &files {
+            if let Some(other) = path
+                .match_indices('/')
+                .find_map(|(i, _)| files.get(&path[..i]))
+            {
+                self.finding(
+                    Block,
+                    "file.directory-collision",
+                    provider,
+                    &format!("{path} needs a directory occupied by a file from {other}"),
+                    "Remove conflicting package paths.",
+                );
             }
         }
         for (key, owner) in &p.owners {

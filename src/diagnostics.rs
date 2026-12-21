@@ -26,14 +26,18 @@ pub fn run(
     } else {
         None
     };
-    let ok = cache_state != "invalid" && demo != Some(false);
+    let (signatures, rust) = adg::signals::library::counts();
+    let version = adg::signals::library::VERSION;
+    let yara = doctor.then(adg::signals::signature_self_test);
+    let ok = cache_state != "invalid" && demo != Some(false) && yara != Some(false);
     if json {
         println!(
             "{}",
             serde_json::json!({"version":env!("CARGO_PKG_VERSION"),"platform":std::env::consts::OS,
  "policy":policy,"policy_sha256":fingerprint,"rules":p.rules.len(),"protected":p.owners.len(),"shared":p.shared.len(),
  "require_advisories":p.require_advisories,"max_age_seconds":p.max_age_seconds,"cache":cache_state,
- "offline":true,"mcp_compiled":cfg!(feature="mcp"),"self_test":demo,"ok":ok,"install_authorized":false})
+ "threat_library":{"version":version,"yara_x":signatures,"rust":rust},
+ "offline":true,"mcp_compiled":cfg!(feature="mcp"),"self_test":demo,"yara_x_self_test":yara,"ok":ok,"install_authorized":false})
         );
     } else {
         println!(
@@ -46,6 +50,7 @@ pub fn run(
             p.owners.len(),
             p.shared.len()
         );
+        println!("Threat library {version} · {signatures} YARA-X · {rust} Rust");
         println!("Community rules enabled: {}", p.rules.len());
         println!("Policy SHA-256 {fingerprint}");
         println!(
@@ -66,6 +71,12 @@ pub fn run(
             );
         }
         println!("MCP support compiled in: {}", cfg!(feature = "mcp"));
+        if let Some(passed) = yara {
+            println!(
+                "{}   Embedded YARA-X match and reset",
+                if passed { "PASS" } else { "FAIL" }
+            );
+        }
         match demo {
             Some(true) => println!("PASS   Offline demo and temporary storage"),
             Some(false) => println!("FAIL   Check temporary directory access and run adg demo."),

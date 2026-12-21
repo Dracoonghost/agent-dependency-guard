@@ -26,12 +26,56 @@ fn large(d: &[u8], i: usize) -> usize {
     u32::from_le_bytes([d[i], d[i + 1], d[i + 2], d[i + 3]]) as usize
 }
 
+#[cfg(any(test, all(unix, feature = "staging")))]
 pub fn read(data: &[u8]) -> Result<BTreeMap<String, Entry>> {
     visit(data, |_, _| Ok(()))
 }
 
+#[cfg(any(test, all(unix, feature = "staging")))]
 pub(crate) fn visit(
     data: &[u8],
+    visitor: impl FnMut(&str, &[u8]) -> Result<()>,
+) -> Result<BTreeMap<String, Entry>> {
+    visit_entries(data, false, visitor)
+}
+
+// Inspection may retain a literal template directory. Never expand it or
+// allow that path in the staging reader.
+pub(crate) fn inspect(
+    data: &[u8],
+    visitor: impl FnMut(&str, &[u8]) -> Result<()>,
+) -> Result<BTreeMap<String, Entry>> {
+    visit_entries(data, true, visitor)
+}
+
+fn valid_path(path: &str, inspection: bool) -> bool {
+    let mut parts = path.split('/').peekable();
+    while let Some(part) = parts.next() {
+        if part.is_empty() || part.trim() != part || part.ends_with('.') {
+            return false;
+        }
+        if part
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_.+- ()".contains(&c))
+        {
+            continue;
+        }
+        if !inspection
+            || parts.peek().is_none()
+            || !part
+                .strip_prefix("{{")
+                .and_then(|s| s.strip_suffix("}}"))
+                .is_some_and(crate::wheel::identifier)
+        {
+            return false;
+        }
+    }
+    true
+}
+
+fn visit_entries(
+    data: &[u8],
+    inspection: bool,
     mut visitor: impl FnMut(&str, &[u8]) -> Result<()>,
 ) -> Result<BTreeMap<String, Entry>> {
     let started = Instant::now();
@@ -76,6 +120,7 @@ pub(crate) fn visit(
             small(h, 8) & !0x806 == 0
                 && matches!(small(h, 10), 0 | 8)
                 && matches!(large(h, 38) >> 28, 0 | 8)
+                && (large(h, 38) >> 16) & 0o7000 == 0
                 && large(h, 38) & 0x10 == 0,
             "unsupported member"
         );
@@ -83,12 +128,7 @@ pub(crate) fn visit(
         let raw = slice(data, pos + 46, n)?;
         let path = std::str::from_utf8(raw)?;
         ensure!(
-            path.bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"_./+- ()".contains(&c))
-                && path
-                    .split('/')
-                    .all(|s| !s.is_empty() && s.trim() == s && !s.ends_with('.'))
-                && seen.insert(path.to_ascii_lowercase()),
+            valid_path(path, inspection) && seen.insert(path.to_ascii_lowercase()),
             "unsafe or duplicate path"
         );
         let header = slice(data, local, 30)?;
@@ -147,6 +187,14 @@ pub(crate) fn visit(
         );
     }
     ensure!(pos == end && local == start, "unexpected archive content");
+    for path in &seen {
+        ensure!(
+            !path
+                .match_indices('/')
+                .any(|(i, _)| seen.contains(&path[..i])),
+            "member path conflict"
+        );
+    }
     Ok(map)
 }
 

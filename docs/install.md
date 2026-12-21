@@ -1,18 +1,31 @@
 # Install Agent Dependency Guard
 
+## Alpha.7 source preview
+
+Use this reviewed checkout to test the new offline scanner, hook and pre-push features. With Rust 1.95 or newer and a C compiler, run these commands from the source root.
+
+```sh
+cargo install --path . --locked --features mcp
+adg --version
+adg --offline doctor
+adg --offline rules list
+```
+
+Check for `0.2.0-alpha.7` and threat library `1.4.0`. Building may require a download of locked crates. Add `--offline` to the Cargo command when all dependencies are cached. See [agent setup](agent-setup.md) and [pre-push protection](pre-push.md). The CLI does not change system security settings.
+
 ## No installation required for file comparison
 
-Download [adg-review.html](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-review.html) and open the saved page in a browser. Select one supported dependency file or compare two versions privately. [Coverage](coverage.md#standalone-browser-review) describes the difference between this page and a CLI report.
+Download [adg-review.html](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-review.html) and open the saved page in a browser. Select one supported dependency file or compare two versions privately. [Coverage](coverage.md#standalone-browser-review) describes the difference between this page and a CLI report.
 
 ## One command on macOS or Linux
 
-With [Rust and Cargo](https://rustup.rs/) 1.94 or newer, run this in Terminal from any directory. Cargo fetches the public preview and builds ADG on your computer. You need internet access for the first build. No GitHub account, downloaded executable, administrator privileges or archive extraction is required.
+With [Rust and Cargo](https://rustup.rs/) 1.95 or newer, run this in Terminal from any directory. Cargo fetches the public preview and builds ADG on your computer. You need internet access for the first build. No GitHub account, downloaded executable, administrator privileges or archive extraction is required.
 
 ```sh
-cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --tag v0.2.0-alpha.6 --locked --features mcp agent-dependency-guard
+cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --tag v0.2.0-alpha.7 --locked --features mcp agent-dependency-guard
 ```
 
-This command selects the v0.2.0-alpha.6 tag. From an existing checkout, use `cargo install --path . --locked --features mcp` instead.
+This command selects the v0.2.0-alpha.7 tag. From an existing checkout, use `cargo install --path . --locked --features mcp` instead.
 
 Run `adg check` in a project directory for the terminal review or `adg ui --demo` for a local example. Run `adg ui` in a project directory for an offline inventory. If Cargo's installation directory is missing from PATH, try `"$HOME/.cargo/bin/adg" ui --demo` with the default Cargo settings. Use `cargo uninstall agent-dependency-guard` to remove the Cargo installation.
 
@@ -20,18 +33,18 @@ Run `adg check` in a project directory for the terminal review or `adg ui --demo
 
 ## Prebuilt downloads
 
-The [v0.2.0-alpha.6 release](https://github.com/Dracoonghost/agent-dependency-guard/releases/tag/v0.2.0-alpha.6) includes a ZIP for each tested platform. GitHub's two **Source code** archives contain the Rust project and require a build. The standalone [interactive demo](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-demo.html) runs locally in a browser and only displays example data.
+The [v0.2.0-alpha.7 release](https://github.com/Dracoonghost/agent-dependency-guard/releases/tag/v0.2.0-alpha.7) includes a ZIP for each tested platform. GitHub's two **Source code** archives contain the Rust project and require a build. The standalone [interactive demo](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-demo.html) runs locally in a browser and only displays example data.
 
 | Computer | CLI download |
 |---|---|
-| Apple silicon Mac, tested on macOS 15 | [adg-macOS-ARM64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-macOS-ARM64.zip) |
-| Linux x86-64, tested on Ubuntu 24.04 | [adg-Linux-X64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-Linux-X64.zip) |
+| Apple silicon Mac, tested on macOS 15 | [adg-macOS-ARM64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-macOS-ARM64.zip) |
+| Linux x86-64, built on Ubuntu 22.04 with glibc 2.35 | [adg-Linux-X64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-Linux-X64.zip) |
 
 Both include read-only MCP support. Experimental staging is excluded. The Mac executable has no Developer ID signature or notarization. The local Cargo build is the recommended Mac route.
 
 ### Verify and install
 
-Download the ZIP for your platform and [SHA256SUMS](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/SHA256SUMS) into the same folder. Open Terminal there. A matching checksum confirms that the bytes match the published file. It cannot authenticate the publisher.
+Download the ZIP for your platform and [SHA256SUMS](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/SHA256SUMS) into the same folder. Open Terminal there. A matching checksum confirms that the bytes match the published file. It cannot authenticate the publisher.
 
 On Apple silicon, run the following.
 
@@ -45,7 +58,7 @@ On Linux x86-64, use this command.
 grep '  adg-Linux-X64.zip$' SHA256SUMS | sha256sum -c -
 ```
 
-Continue only if the matching ZIP reports **OK**. Extract it once into an empty directory. It contains `adg`, `install.sh`, `START.md`, `LICENSE` and an internal `SHA256SUMS`. Open Terminal in that directory and run the installer.
+Continue only if the matching ZIP reports **OK**. Extract it once into an empty directory. It contains `adg`, `install.sh`, `START.md`, `LICENSE`, `THIRD-PARTY-NOTICES.txt` and an internal `SHA256SUMS`. Open Terminal in that directory and run the installer.
 
 ```sh
 sh install.sh
@@ -68,5 +81,13 @@ From a trusted Git checkout with an authenticated GitHub CLI, `sh packaging/inst
 The browser reads a self-contained HTML snapshot. It needs no account, background process, listening port or remote scripts. The default file is saved under the system temporary directory and its path is printed. If the browser does not open automatically, open the HTML file manually. To choose the destination and skip automatic opening, use `adg ui --output report.html`. Existing files are protected. Rerun to refresh. Delete reports after use, particularly if they contain private names. A successful export indicates file creation only. In CI use the scanner exit code and check the expected scope.
 
 ## Maintainer release gate
+
+### Local Linux x86-64 release checks
+
+Use an isolated Linux x86-64 GNU builder with networking disabled, Rust 1.95 or later, Python 3.11 or later, Node, Git, ZIP tools and a local Cargo cache. Set `ADG_TEST_PIP_WHEEL` to the absolute path of the wheel pinned in `tests/resolver-tool.txt`. Run `sh packaging/linux-x64.sh --check` for prerequisites. Run `sh packaging/linux-x64.sh` for the locked build, tests, native executable check and ZIP verification. The separate guest handoff test requires the disposable Linux CI runner.
+
+The packaging scripts verify the locked crate archives and the additional upstream terms in `packaging/licenses`. For `ascii_tree` 0.1.1, the archived upstream source and matching registry package contain a manifest author and MIT declaration without a separate license file. The inventory credits that author and includes the standard SPDX MIT terms. The packaging scripts stop if dependency notices are missing or the supplemental license checksums change. The `--local-review` option on the Linux and preview bundle scripts permits local testing with a visibly incomplete notice inventory. Keep those outputs private. Review the collected notices before distribution.
+
+### Mac installer
 
 For a reviewed stable build on a trusted Mac, `packaging/macos-release.sh` expects the names of the Developer ID Application and Developer ID Installer identities in ADG_APP_ID and ADG_INSTALLER_ID and a keychain profile name in ADG_NOTARY_PROFILE. Keep secrets out of Git. Run only with authorization to send the signed installer to Apple's notary service. The script signs the CLI and package, checks the notary result, staples the ticket, validates it and runs Gatekeeper assessment before exposing a local package. It never publishes the package. Test the resulting installer on a clean Mac before release.

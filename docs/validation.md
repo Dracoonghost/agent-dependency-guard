@@ -1,5 +1,46 @@
 # What the preview has been tested against
 
+## Historical npm comparisons
+
+**Alpha.7 source preview · threat library 1.4.0 · 21 December 2026**
+
+We selected seven changes from maintainer release histories across five npm projects, including five security changes and two hardening comparisons. We checked cached registry signatures, integrity values and archive digests, then scanned the archives offline without installing or executing their code. No advisory results were supplied to the scanner.
+
+| npm package | Earlier | Later | Expected Rust finding on the earlier release | Other review on the later release |
+|---|---|---|---|---|
+| axios | 1.15.2 | 1.20.0 | `source.indexed-traversal` | Lifecycle and compact source |
+| body-parser | 1.20.5 | 1.20.8 | `source.byte-limit` | Late charset validation |
+| body-parser | 1.20.8 | 1.20.9 | `source.late-charset` | None |
+| mquery | 6.0.0 | 6.0.1 | `source.query-operator` | None |
+| postcss-selector-parser | 6.1.4 | 6.1.6 | `source.index-filter` and `source.list-rescan` | Lifecycle |
+| postcss-selector-parser | 7.1.7 | 7.2.1 | `source.index-filter` | Lifecycle |
+| @metaharness/darwin | 0.12.1 | 0.13.0 | `source.typed-task` | Credential and network operations |
+
+The unit of scoring is the pair. The earlier releases triggered the target checks in all seven pairs. The later releases triggered none of those same checks. Five later releases still required review. The two body-parser pairs share 1.20.8, so these seven comparisons use 13 distinct archives. Version gaps can include other changes.
+
+These are retrospective regression tests. We saw the examples while developing the rules, including a missed charset check that we fixed. The checks identify [source patterns](threat-library.md#input-handling-and-task-runners). They cannot confirm exploitability, identify a CVE or establish a general detection or false positive rate. None of the 13 historical archives matched a YARA-X signature.
+
+## Custom YARA-X rules
+
+We checked every [embedded signature](../src/signals/builtin.yar) against one inert marker combination and a paired control missing one required element. The test asserts the exact finding, completed signature coverage and overall decision. All 12 examples prompted REVIEW. All 12 controls returned ALLOW. These are synthetic checks of the signatures themselves. The [incident references](threat-library.md#incident-research) explain what inspired them.
+
+To reproduce the signature checks on a trusted checkout with Python 3 and Rust 1.95 or newer, run the following.
+
+```sh
+cargo build --locked --features mcp
+python3 tests/test_threat_library.py ThreatLibrary.test_every_embedded_signature_with_a_paired_control
+```
+
+## Agent checks
+
+We replayed the 13 archives above plus body-parser 2.3.0 and 2.4.0 as exact npm requests through the Codex shell hook. The test supplied verified archives and withheld required advisory evidence. All 15 requests returned UNKNOWN and the hook denied all 15. This measures enforcement of the evidence requirement. Local inspection separately allowed 15 inert replacements using the same package names and versions.
+
+## Archive replay
+
+The local regression set contained 2,848 npm archives and 241 Python inputs, including 202 wheels rebuilt from cached file inventories and 39 original wheels. We used the same input digests for each run. The totals were 1,467 ALLOW, 824 REVIEW and 798 UNKNOWN. Of the incomplete results, 557 were npm and 241 were Python. The sample comes from available caches and includes unlabeled inputs. It cannot estimate the prevalence of malicious packages or real-world accuracy.
+
+## Earlier alpha.6 checks
+
 Results for [99671cf](https://github.com/Dracoonghost/agent-dependency-guard/commit/99671cf54849f7fc8f345acfc3fd59e815953936) on 14 December 2026. Treat these as compatibility measurements. No independent production security audit has been completed.
 
 ## Can ADG read real inputs?
