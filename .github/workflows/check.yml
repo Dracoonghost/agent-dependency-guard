@@ -5,6 +5,7 @@ permissions:
 jobs:
   scanner:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15]
         toolchain: ["1.95.0", stable]
@@ -16,6 +17,16 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component clippy,rustfmt
       - run: rustup override set ${{ matrix.toolchain }}
+      - name: Confirm native runner and compiler target
+        run: |
+          uname -sm
+          rustc -vV
+          case "$(uname -sm)" in
+            "Darwin arm64") host=aarch64-apple-darwin ;;
+            "Linux x86_64") host=x86_64-unknown-linux-gnu ;;
+            *) exit 1 ;;
+          esac
+          test "$(rustc -vV | awk '/^host:/ {print $2}')" = "$host"
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-features --all-targets -- -D warnings
       - run: cargo test --locked --all-features
@@ -49,6 +60,11 @@ jobs:
           fi
         shell: bash
       - run: cargo build --locked --all-features
+      - name: Check the executable fits the staging digest limit
+        run: |
+          bytes=$(wc -c < target/debug/adg)
+          echo "All-feature CLI size $bytes bytes"
+          test "$bytes" -le 134217728
       - run: python3 tests/test_staging.py
       - run: python3 tests/test_mcp.py
       - run: python3 tests/test_connect.py

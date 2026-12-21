@@ -2,7 +2,7 @@
 
 ## Alpha.7 source preview
 
-Use this reviewed checkout to test the new offline scanner, hook and pre-push features. The public alpha.6 links below refer to the earlier preview. With Rust 1.95 or newer and a C compiler, run these commands from the source root.
+Use this reviewed checkout to test the new offline scanner, hook and pre-push features. With Rust 1.95 or newer and a C compiler, run these commands from the source root.
 
 ```sh
 cargo install --path . --locked --features mcp
@@ -15,17 +15,17 @@ Check for `0.2.0-alpha.7` and threat library `1.4.0`. Building may require a dow
 
 ## No installation required for file comparison
 
-Download [adg-review.html](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-review.html) and open the saved page in a browser. Select one supported dependency file or compare two versions privately. [Coverage](coverage.md#standalone-browser-review) describes the difference between this page and a CLI report.
+Download [adg-review.html](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-review.html) and open the saved page in a browser. Select one supported dependency file or compare two versions privately. [Coverage](coverage.md#standalone-browser-review) describes the difference between this page and a CLI report.
 
 ## One command on macOS or Linux
 
-With [Rust and Cargo](https://rustup.rs/) 1.94 or newer, run this in Terminal from any directory. Cargo fetches the public preview and builds ADG on your computer. You need internet access for the first build. No GitHub account, downloaded executable, administrator privileges or archive extraction is required.
+With [Rust and Cargo](https://rustup.rs/) 1.95 or newer, run this in Terminal from any directory. Cargo fetches the public preview and builds ADG on your computer. You need internet access for the first build. No GitHub account, downloaded executable, administrator privileges or archive extraction is required.
 
 ```sh
-cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --tag v0.2.0-alpha.6 --locked --features mcp agent-dependency-guard
+cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --tag v0.2.0-alpha.7 --locked --features mcp agent-dependency-guard
 ```
 
-This command selects the v0.2.0-alpha.6 tag. From an existing checkout, use `cargo install --path . --locked --features mcp` instead.
+This command selects the v0.2.0-alpha.7 tag. From an existing checkout, use `cargo install --path . --locked --features mcp` instead.
 
 Run `adg check` in a project directory for the terminal review or `adg ui --demo` for a local example. Run `adg ui` in a project directory for an offline inventory. If Cargo's installation directory is missing from PATH, try `"$HOME/.cargo/bin/adg" ui --demo` with the default Cargo settings. Use `cargo uninstall agent-dependency-guard` to remove the Cargo installation.
 
@@ -33,18 +33,18 @@ Run `adg check` in a project directory for the terminal review or `adg ui --demo
 
 ## Prebuilt downloads
 
-The [v0.2.0-alpha.6 release](https://github.com/Dracoonghost/agent-dependency-guard/releases/tag/v0.2.0-alpha.6) includes a ZIP for each tested platform. GitHub's two **Source code** archives contain the Rust project and require a build. The standalone [interactive demo](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-demo.html) runs locally in a browser and only displays example data.
+The [v0.2.0-alpha.7 release](https://github.com/Dracoonghost/agent-dependency-guard/releases/tag/v0.2.0-alpha.7) includes a ZIP for each tested platform. GitHub's two **Source code** archives contain the Rust project and require a build. The standalone [interactive demo](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-demo.html) runs locally in a browser and only displays example data.
 
 | Computer | CLI download |
 |---|---|
-| Apple silicon Mac, tested on macOS 15 | [adg-macOS-ARM64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-macOS-ARM64.zip) |
-| Linux x86-64, tested on Ubuntu 24.04 | [adg-Linux-X64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-Linux-X64.zip) |
+| Apple silicon Mac, tested on macOS 15 | [adg-macOS-ARM64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-macOS-ARM64.zip) |
+| Linux x86-64, tested on Ubuntu 24.04 | [adg-Linux-X64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-Linux-X64.zip) |
 
 Both include read-only MCP support. Experimental staging is excluded. The Mac executable has no Developer ID signature or notarization. The local Cargo build is the recommended Mac route.
 
 ### Verify and install
 
-Download the ZIP for your platform and [SHA256SUMS](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/SHA256SUMS) into the same folder. Open Terminal there. A matching checksum confirms that the bytes match the published file. It cannot authenticate the publisher.
+Download the ZIP for your platform and [SHA256SUMS](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/SHA256SUMS) into the same folder. Open Terminal there. A matching checksum confirms that the bytes match the published file. It cannot authenticate the publisher.
 
 On Apple silicon, run the following.
 
@@ -58,7 +58,7 @@ On Linux x86-64, use this command.
 grep '  adg-Linux-X64.zip$' SHA256SUMS | sha256sum -c -
 ```
 
-Continue only if the matching ZIP reports **OK**. Extract it once into an empty directory. It contains `adg`, `install.sh`, `START.md`, `LICENSE` and an internal `SHA256SUMS`. Open Terminal in that directory and run the installer.
+Continue only if the matching ZIP reports **OK**. Extract it once into an empty directory. It contains `adg`, `install.sh`, `START.md`, `LICENSE`, `THIRD-PARTY-NOTICES.txt` and an internal `SHA256SUMS`. Open Terminal in that directory and run the installer.
 
 ```sh
 sh install.sh

@@ -12,8 +12,8 @@
 <p align="center">
   <a href="#try-the-alpha7-cli"><strong>Try alpha.7 from source</strong></a>
   &nbsp;·&nbsp; <a href="#real-packages-tested-offline">See test results</a>
-  &nbsp;·&nbsp; <a href="https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-review.html">Download the file reviewer</a>
-  &nbsp;·&nbsp; <a href="https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/demo.mp4">Watch 18s demo</a>
+  &nbsp;·&nbsp; <a href="https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-review.html">Download the file reviewer</a>
+  &nbsp;·&nbsp; <a href="https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/demo.mp4">Watch 18s demo</a>
 </p>
 
 ## Inside the alpha.7 scanner
@@ -47,7 +47,7 @@ adg --offline rules list
 adg demo
 ```
 
-**Public downloads still contain alpha.6.** [Install the published CLI](docs/install.md#prebuilt-downloads) or [compare files in your browser](#compare-files-in-your-browser). Those downloads predate the embedded rules, agent hooks and Git protection. The Mac preview lacks Apple Developer ID signing and notarization. Keep Mac protections enabled.
+[Download the alpha.7 CLI for Mac or Linux](docs/install.md#prebuilt-downloads) or [compare files in your browser](#compare-files-in-your-browser). The CLI includes the embedded rules, agent hooks and Git protection. The Mac preview lacks Apple Developer ID signing and notarization. Keep Mac protections enabled.
 
 ### Check your project
 
@@ -80,12 +80,12 @@ ADG never grants installation permission. Input errors exit with code 2. [Option
 
 ### Compare files in your browser
 
-Save [adg-review.html](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-review.html), open it locally, drop in a [supported dependency file](docs/coverage.md#standalone-browser-review) and choose **Add previous version**. The page compares six file formats. Use the CLI for package contents and advisories.
+Save [adg-review.html](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-review.html), open it locally, drop in a [supported dependency file](docs/coverage.md#standalone-browser-review) and choose **Add previous version**. The page compares six file formats. Use the CLI for package contents and advisories.
 
 <details>
 <summary><strong>See how a Python package can claim another package’s import</strong></summary>
 
-The [offline demo](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-demo.html) uses fictional packages. Both hashes match. The [example policy](examples/demo.toml) reserves the import for one provider.
+The [offline demo](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-demo.html) uses fictional packages. Both hashes match. The [example policy](examples/demo.toml) reserves the import for one provider.
 
 ![The expected owner demo-sdk passes. A second package adding a file under demo_sdk triggers BLOCK.](docs/assets/ownership.svg)
 

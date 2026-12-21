@@ -55,6 +55,11 @@ version = "1"
 optional = true
 features = ["rt-multi-thread"]
 
+# The staging plan hashes the whole executable and rejects files over 128 MiB.
+# Omit dependency debug symbols while keeping ADG's own debug information.
+[profile.dev.package."*"]
+debug = 0
+
 # Keep repeated executable digest checks affordable in staging tests.
 [profile.dev.package.sha2]
 opt-level = 3
