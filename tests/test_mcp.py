@@ -7,7 +7,8 @@ import sys
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
+from test_workspace import ADG, ROOT
+
 sys.path.insert(0, str(ROOT / "examples"))
 from fixtures import demo
 
@@ -16,7 +17,7 @@ class Protocol(unittest.TestCase):
     def test_review(self):
         with tempfile.TemporaryDirectory() as d:
             demo(Path(d))
-            args = [ROOT / "target/debug/adg", "--policy", ROOT / "examples/demo.toml"]
+            args = [ADG, "--policy", ROOT / "examples/demo.toml"]
             lock = Path(d) / "review.json"
             cli = subprocess.run([*args, "--json", "plan", lock], capture_output=True, timeout=5)
             self.assertEqual(cli.returncode, 11)

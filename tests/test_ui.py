@@ -48,8 +48,8 @@ class BrowserReport(unittest.TestCase):
         data=self.ui()
         self.assertNotIn("PRIVATE_STRING",str(data))
         self.assertIn("React",str(data["items"]))
-        self.assertEqual(len(data["reports"]),3)
-        self.assertEqual({r["decision"] for r in data["reports"]},{"UNKNOWN"})
+        self.assertEqual(len(data["reports"]),4)
+        self.assertEqual({r["decision"] for r in data["reports"]},{"ALLOW","UNKNOWN"})
         self.assertIn("sample",str(data["reports"][0]["versions"]))
 
     def test_cached_finding(self):

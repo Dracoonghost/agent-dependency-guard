@@ -1,5 +1,18 @@
 # Install Agent Dependency Guard
 
+## Alpha.7 source preview
+
+Use this reviewed checkout to test the new offline scanner, hook and pre-push features. The public alpha.6 links below refer to the earlier preview. With Rust 1.95 or newer and a C compiler, run these commands from the source root.
+
+```sh
+cargo install --path . --locked --features mcp
+adg --version
+adg --offline doctor
+adg --offline rules list
+```
+
+Check for `0.2.0-alpha.7` and threat library `1.4.0`. Building may require a download of locked crates. Add `--offline` to the Cargo command when all dependencies are cached. See [agent setup](agent-setup.md) and [pre-push protection](pre-push.md). The CLI does not change system security settings.
+
 ## No installation required for file comparison
 
 Download [adg-review.html](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.6/adg-review.html) and open the saved page in a browser. Select one supported dependency file or compare two versions privately. [Coverage](coverage.md#standalone-browser-review) describes the difference between this page and a CLI report.
@@ -68,5 +81,13 @@ From a trusted Git checkout with an authenticated GitHub CLI, `sh packaging/inst
 The browser reads a self-contained HTML snapshot. It needs no account, background process, listening port or remote scripts. The default file is saved under the system temporary directory and its path is printed. If the browser does not open automatically, open the HTML file manually. To choose the destination and skip automatic opening, use `adg ui --output report.html`. Existing files are protected. Rerun to refresh. Delete reports after use, particularly if they contain private names. A successful export indicates file creation only. In CI use the scanner exit code and check the expected scope.
 
 ## Maintainer release gate
+
+### Local Linux x86-64 release checks
+
+Use an isolated Linux x86-64 GNU builder with networking disabled, Rust 1.95 or later, Python 3.11 or later, Node, Git, ZIP tools and a local Cargo cache. Set `ADG_TEST_PIP_WHEEL` to the absolute path of the wheel pinned in `tests/resolver-tool.txt`. Run `sh packaging/linux-x64.sh --check` for prerequisites. Run `sh packaging/linux-x64.sh` for the locked build, tests, native executable check and ZIP verification. The separate guest handoff test requires the disposable Linux CI runner.
+
+The packaging scripts verify the locked crate archives and the additional upstream terms in `packaging/licenses`. For `ascii_tree` 0.1.1, the archived upstream source and matching registry package contain a manifest author and MIT declaration without a separate license file. The inventory credits that author and includes the standard SPDX MIT terms. The packaging scripts stop if dependency notices are missing or the supplemental license checksums change. The `--local-review` option on the Linux and preview bundle scripts permits local testing with a visibly incomplete notice inventory. Keep those outputs private. Review the collected notices before distribution.
+
+### Mac installer
 
 For a reviewed stable build on a trusted Mac, `packaging/macos-release.sh` expects the names of the Developer ID Application and Developer ID Installer identities in ADG_APP_ID and ADG_INSTALLER_ID and a keychain profile name in ADG_NOTARY_PROFILE. Keep secrets out of Git. Run only with authorization to send the signed installer to Apple's notary service. The script signs the CLI and package, checks the notary result, staples the ticket, validates it and runs Gatekeeper assessment before exposing a local package. It never publishes the package. Test the resulting installer on a clean Mac before release.

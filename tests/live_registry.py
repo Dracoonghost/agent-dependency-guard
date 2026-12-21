@@ -33,6 +33,12 @@ if __name__ == "__main__":
         for field in ("wheels", "checks", "findings", "decision"):
             assert live[field] == replay[field], field
 
+        result = subprocess.run([ADG, "--offline", "--json", "--cache", directory,
+                                 "request", "six", "1.17.0"], capture_output=True, text=True, timeout=15)
+        one = json.loads(result.stdout)
+        assert one["decision"] == live["decision"]
+        assert one["artifact_sha256"] == DIGEST and not one["install_authorized"]
+
         # Validate the project adapter against the same live evidence without
         # disclosing any local project inputs or making another network request.
         Path(directory, "requirements.txt").write_text(f"{PIN} --hash=sha256:{DIGEST}\n")

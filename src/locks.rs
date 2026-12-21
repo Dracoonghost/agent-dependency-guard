@@ -1,6 +1,5 @@
 //! Narrow readers for exact registry coordinates. No resolver, XML or YAML evaluation.
 use anyhow::{Context, Result, bail, ensure};
-use serde_json::Value;
 
 fn unquote(s: &str) -> &str {
     for c in ['\'', '"'] {
@@ -50,7 +49,7 @@ pub fn parse(
         }
         "dependency-tree.json" => {
             // Maven dependency:tree -DoutputType=json. The root is the application.
-            let root: Value = serde_json::from_slice(bytes)?;
+            let root = crate::npm::object(bytes)?;
             let mut pending = root["children"]
                 .as_array()
                 .context("tree")?

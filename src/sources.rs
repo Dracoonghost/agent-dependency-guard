@@ -33,11 +33,23 @@ struct File {
 struct Hashes {
     sha256: String,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPage<'a> {
+    #[serde(default, borrow)]
+    vulns: Vec<&'a serde_json::value::RawValue>,
+    #[serde(default, borrow, deserialize_with = "present_token")]
+    next_page_token: Option<&'a serde_json::value::RawValue>,
+}
+fn present_token<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<&'de serde_json::value::RawValue>, D::Error> {
+    Deserialize::deserialize(d).map(Some)
+}
 struct Page {
-    #[serde(default)]
     vulns: Vec<Advisory>,
     next_page_token: Option<String>,
+    incomplete: bool,
 }
 #[derive(Deserialize, Serialize)]
 struct Advisory {
@@ -52,6 +64,20 @@ struct Advisory {
 #[derive(Deserialize, Serialize)]
 struct Severity {
     score: String,
+}
+
+impl Severity {
+    fn critical(&self) -> bool {
+        // Preserve numeric data and score standard OSV vectors locally.
+        let raw = self.score.trim();
+        raw.parse::<f64>().is_ok_and(|x| x >= 9.)
+            || (raw.len() <= 512
+                && raw.is_ascii()
+                && raw.starts_with("CVSS:")
+                && raw
+                    .parse::<polycvss::Vector>()
+                    .is_ok_and(|v| polycvss::Score::from(v) >= polycvss::Score::from(9.0)))
+    }
 }
 #[derive(Deserialize, Serialize)]
 struct Cached {
@@ -80,9 +106,10 @@ impl Sources {
             ensure!(dir.symlink_metadata()?.is_dir(), "cache directory");
             #[cfg(unix)]
             {
-                use std::os::unix::fs::PermissionsExt;
+                use std::os::unix::fs::MetadataExt;
                 ensure!(
-                    dir.metadata()?.permissions().mode() & 0o077 == 0,
+                    dir.metadata()?.uid() == rustix::process::geteuid().as_raw()
+                        && dir.metadata()?.mode() & 0o077 == 0,
                     "private cache required"
                 );
             }
@@ -107,6 +134,9 @@ impl Sources {
             remaining: None,
         })
     }
+    pub(crate) fn offline(&self) -> bool {
+        self.client.is_none()
+    }
     pub fn limit_requests(mut self, limit: usize) -> Self {
         self.remaining = Some(std::cell::Cell::new(limit));
         self
@@ -124,7 +154,7 @@ impl Sources {
             .as_ref()
             .map(|dir| dir.join(digest(key.as_bytes())));
         if let Some(file) = &path
-            && let Ok(raw) = bounded(file, max * 4 + 1024)
+            && let Ok(raw) = cache_file(file, max * 4 + 1024)
             && let Ok(c) = serde_json::from_slice::<Cached>(&raw)
             && c.key == key
             && c.bytes.len() <= max
@@ -172,6 +202,7 @@ impl Sources {
         let mut seen = std::collections::BTreeSet::new();
         let mut retrieved = r.evaluated_at;
         let mut records = 0;
+        let mut complete = true;
         for index in 0..8 {
             let mut body =
                 serde_json::json!({"package":{"name":n,"ecosystem":ecosystem},"version":v});
@@ -219,6 +250,12 @@ impl Sources {
                             },
                             &subject,
                         );
+                    } else {
+                        r.assessment.availability(if stale {
+                            crate::assessment::Availability::Stale
+                        } else {
+                            crate::assessment::Availability::Unavailable
+                        });
                     }
                     return;
                 }
@@ -226,19 +263,32 @@ impl Sources {
             r.checks
                 .insert(format!("evidence:{key}:{index}"), format!("{t}:{hash}"));
             retrieved = retrieved.min(t);
+            if page.incomplete {
+                complete = false;
+                r.incomplete("advisory.invalid-record", &subject);
+            }
             records += page.vulns.len();
             for a in page.vulns {
-                if a.withdrawn.is_some() {
+                if let Some(when) = a.withdrawn {
+                    // A withdrawal must already have happened when this page
+                    // was retrieved. An arbitrary string cannot clear a pin.
+                    if !time::OffsetDateTime::parse(
+                        &when,
+                        &time::format_description::well_known::Rfc3339,
+                    )
+                    .is_ok_and(|d| u64::try_from(d.unix_timestamp()).is_ok_and(|stamp| stamp <= t))
+                    {
+                        complete = false;
+                        r.incomplete("advisory.invalid-withdrawal", &subject);
+                        continue;
+                    }
                     r.checks
                         .insert(format!("withdrawn:{}", a.id), "excluded".into());
                     continue;
                 }
                 let malware =
                     a.id.starts_with("MAL-") || a.aliases.iter().any(|id| id.starts_with("MAL-"));
-                let critical = a
-                    .severity
-                    .iter()
-                    .any(|s| s.score.parse::<f64>().is_ok_and(|x| x >= 9.));
+                let critical = a.severity.iter().any(Severity::critical);
                 r.finding(
                     if malware || critical {
                         Decision::Block
@@ -258,6 +308,10 @@ impl Sources {
 
             match page.next_page_token {
                 None => {
+                    if complete {
+                        r.assessment
+                            .availability(crate::assessment::Availability::Fresh);
+                    }
                     r.checks.insert(
                         key,
                         format!(
@@ -310,7 +364,7 @@ impl Sources {
             .as_ref()
             .map(|dir| dir.join(format!("wheel-{}", file.hashes.sha256)));
         let data = if let Some(cache) = &path
-            && let Ok(bytes) = bounded(cache, archive::MAX)
+            && let Ok(bytes) = cache_file(cache, archive::MAX)
             && digest(&bytes) == file.hashes.sha256
         {
             bytes
@@ -338,6 +392,22 @@ impl Sources {
         wheel::parse(&file.filename, &data)
     }
 }
+pub fn cache_file(path: &Path, max: usize) -> Result<Vec<u8>> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let meta = path.symlink_metadata()?;
+        ensure!(
+            meta.is_file()
+                && meta.uid() == rustix::process::geteuid().as_raw()
+                && meta.nlink() == 1
+                && meta.mode() & 0o022 == 0,
+            "unsafe evidence file"
+        );
+    }
+    bounded(path, max)
+}
+
 fn store(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().context("cache")?)?;
     tmp.write_all(bytes)?;
@@ -345,29 +415,46 @@ fn store(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 fn parse_page(data: &[u8]) -> Result<Page> {
-    let value: serde_json::Value = serde_json::from_slice(data)?;
+    // Decode records separately so a malformed sibling cannot discard an
+    // otherwise valid advisory. Raw values preserve duplicate-field checks.
+    let raw: RawPage<'_> = serde_json::from_slice(data)?;
     ensure!(
-        value.as_object().is_some_and(|v| v
-            .keys()
-            .all(|k| matches!(k.as_str(), "vulns" | "next_page_token"))),
-        "unknown response"
+        raw.vulns.len() <= 1000 && data.iter().find(|c| !c.is_ascii_whitespace()) == Some(&b'{'),
+        "invalid page"
     );
+    let mut page = Page {
+        vulns: vec![],
+        next_page_token: None,
+        incomplete: false,
+    };
+    for row in raw.vulns {
+        let valid = serde_json::from_str::<Advisory>(row.get())
+            .ok()
+            .filter(|a| {
+                row.get().starts_with('{')
+                    && !a.modified.is_empty()
+                    && !a.id.is_empty()
+                    && a.id.len() < 128
+                    && a.id
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+            });
+        if let Some(item) = valid {
+            page.vulns.push(item)
+        } else {
+            page.incomplete = true
+        }
+    }
     ensure!(
-        value.get("next_page_token").is_none_or(|t| t.is_string()),
-        "invalid token"
+        !page.incomplete || !page.vulns.is_empty(),
+        "invalid records"
     );
-    let page: Page = serde_json::from_slice(data)?;
-    ensure!(
-        page.vulns.len() <= 1000
-            && page.vulns.iter().all(|a| !a.modified.is_empty()
-                && a.withdrawn.as_ref().is_none_or(|d| !d.is_empty())
-                && !a.id.is_empty()
-                && a.id.len() < 128
-                && a.id
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))),
-        "bad id"
-    );
+    if let Some(value) = raw.next_page_token {
+        match serde_json::from_str(value.get()) {
+            Ok(token) => page.next_page_token = Some(token),
+            Err(_) => page.incomplete = true,
+        }
+    }
     Ok(page)
 }
 fn accepted_type(ct: &str, json: bool) -> bool {

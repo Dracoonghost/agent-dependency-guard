@@ -2,9 +2,9 @@
 
 Run these examples from the repository root after installing the CLI.
 
-For your first check, run `adg check` in the directory containing the dependency files. Run `adg ui` to see the same inputs in a browser. The directory scan reads the four Python filenames and eleven [supported lockfile names](coverage.md) in that directory only. Discovery hints such as package.json do not count as CLI reviews. Select wheel files and ADG JSON locks explicitly.
+For your first check, run `adg check` in the directory containing the dependency files. Run `adg ui` to see the same inputs in a browser. The alpha.7 directory scan reads the four Python manifests, eleven [supported lockfile names](coverage.md), package.json, binding.gyp, setup.py, sitecustomize.py and usercustomize.py in that directory only. Select wheel files and ADG JSON locks explicitly.
 
-The strongest decision across reviewed files sets the check exit code in order of BLOCK, UNKNOWN, REVIEW and ALLOW. Empty directories and unsupported or symlinked recognized inputs in a directory produce UNKNOWN unless another input blocks. A malformed single input or invalid combination exits 2. Check the expected files and scopes in automation. HTML export returns file creation status only.
+The strongest decision across reviewed files sets the check exit code in order of BLOCK, UNKNOWN, REVIEW and ALLOW. Empty directories and unsupported or symlinked recognized inputs in a directory produce UNKNOWN unless another input blocks. Malformed npm data and incomplete static inspection return UNKNOWN. Invalid options and many unsupported single inputs exit 2. Check the expected files and scopes in automation. HTML export returns file creation status only.
 
 Both commands accept `--wheelhouse DIR` with one explicit Python manifest, such as `adg check requirements.txt --wheelhouse ./wheels`. Both keep public lookups disabled. For a custom ownership policy, use `adg scan`, `adg plan` or `adg inspect` with an explicitly trusted policy.
 
@@ -15,9 +15,16 @@ Both commands accept `--wheelhouse DIR` with one explicit Python manifest, such 
 | `adg` or `adg init [PATH]` | Read-only discovery and next steps. No network or project changes. |
 | `adg check [PATH]` | Review every supported input in one directory or select one manifest, pure wheel or ADG lock. Offline, built-in policy. Use `--json` for the per-input reports or `--cache DIR` for local evidence. |
 | `adg ui [PATH]` | [Open a local browser report](install.md#browser-reports). Use --demo for fictional examples or --output FILE.html to export without opening. |
+| `adg inspect SOURCE` | [Static indicators](pre-push.md#inspect-a-file) for a Python, JavaScript, TypeScript or npm input. Use `--integrity SRI` for one compressed npm tarball. |
+| `adg cache-npm NAME VERSION FILE.tgz --integrity SRI --cache DIR` | [Bind trusted bytes to an exact npm pin](agent-setup.md#supply-an-npm-archive) for later offline checks. Writes the private cache and returns the review exit code. |
+| `adg sync [CLIENTS...]` | Preview project-local Git and agent hooks. Use `--git-only` for Git alone. See [setup and removal](pre-push.md). Requires the MCP build. |
+| `adg head` | Review supported inputs in committed HEAD. No checkout or network access. |
+| `adg pre-push [--strict]` | Read Git ref updates on stdin. Uses [hook exit codes](pre-push.md#set-up-a-project). |
 | `adg audit [FILE]` | [Advisory inventory](coverage.md) for npm, pnpm, Yarn Classic, Gradle, Maven, RubyGems, Cargo, Go, Composer and NuGet. Omit FILE for a single unambiguous offline input. Public queries always require a filename. |
 | `adg stage --vault DIR review` | [Experimental inactive tree](staging.md), Unix staging feature only. |
 | `adg demo` | Run three offline ownership scenarios with a fixed demonstration policy. |
+| `adg rules list` | Show the [embedded threat detection library](threat-library.md). Use `--json` for IDs, engine names, review guidance and references. |
+| `adg rules validate FILE` | Check a community pack without activating it. |
 | `adg status` | Show policy fingerprint, coverage settings, cache directory status and compiled MCP support for this invocation. |
 | `adg doctor` | Run the offline self-test and check configuration. Does not test live service connectivity or cache freshness. |
 | `adg contribute init FILE [--shared]` | Write a fictional TOML example to a new file. |
@@ -34,6 +41,24 @@ Both commands accept `--wheelhouse DIR` with one explicit Python manifest, such 
 | `adg serve --lock LOCK.json` | Optional MCP feature. Offline, immutable startup snapshot over stdio. |
 
 Use --json for machine-readable scan reports, --offline to explicitly forbid the network and --policy with a trusted file. Static scans do not invoke Python. Only resolve runs an explicitly chosen Python interpreter and pinned pip wheel. No command installs packages.
+
+### Read the assessment
+
+Use the top-level `decision` for enforcement. The CLI and local HTML report also show local findings, advisory status and the number of files checked by YARA-X. In JSON, read `assessment` on the individual report, including entries under `reports` or Git `inputs` where applicable.
+
+| Field | Meaning |
+|---|---|
+| `local` | Strongest local result, including policy and inspection gaps. A null value means no local result. Check the scope and artifact digest before assuming the contents were inspected. |
+| `local_incomplete`, `local_review` | Preserve evidence of gaps and review signals even when a stronger decision takes priority. |
+| `advisories` | NOT_CHECKED, FRESH, STALE, UNAVAILABLE, INCOMPLETE or PARTIAL. PARTIAL means the report mixes statuses across pins. A valid response without a listed issue is FRESH. An unreadable or missing response cannot count as a successful query. |
+| `advisory_decision` | Strongest advisory result, or null if unchecked. A required gap returns UNKNOWN unless a block takes precedence. A fresh response can still produce BLOCK. |
+| `threat_library_version` | Version of the embedded detection library when a scan was recorded. Check the counts and any gaps for actual coverage. |
+| `signatures` | Counts of nonempty files checked and matched, plus an incomplete flag for scanner errors and limits. `separated_dns_comments` counts [informational DNS matches](threat-library.md#scope-and-safeguards) included in the raw match total. Rejected archive members may never reach the signature scanner. |
+| `findings_truncated` | The source collector or report omitted locations after reaching a display limit. The overall decision stays at least UNKNOWN. |
+
+For example, a wheel with a local REVIEW and unavailable required advisories returns UNKNOWN. The local REVIEW remains visible. An exact registry query with no package bytes can only report the scope it checked. A standalone source or digest-bound npm scan may intentionally have no advisory check. Add `--cache DIR` to an npm archive scan to require cached advisories for its declared exact name and version. No result authorizes installation.
+
+ADG evaluates the active records returned for each exact version. A malware identifier or score of at least 9.0 blocks. Conventional numeric scores and supported CVSS v3 and v4 vectors are evaluated locally. Other active vulnerabilities still require review, including unknown severity. ADG does not infer the vulnerable version range from package code.
 
 ### Public lookups
 
@@ -66,7 +91,11 @@ ADG reads Requires-Dist directly, traverses cycles with a visited set and reject
 
 Policy keys are schema_version, require_advisories, max_age_seconds, shared, owners and optional deny. Use canonical distribution names and lowercase import prefixes. Quote dotted TOML keys. Ownership comparisons conservatively fold ASCII case. The full policy replaces the default. Guard the policy outside the agent's writable area.
 
-## Read-only MCP
+## Live requests and shell hooks
+
+See [agent setup](agent-setup.md) for `adg setup`, `adg hook`, `adg request` and the opt-in `adg serve --live` mode. Live requests reevaluate each exact version using local evidence. Agent integration requires the alpha.7 CLI built with the `mcp` feature.
+
+## Read-only MCP snapshots
 
 The prebuilt CLI includes MCP. Run one of these commands in a trusted project with a supported lock file. Use the name suggested by adg init.
 
@@ -96,4 +125,4 @@ Build with --features mcp. From a trusted MCP client configuration, set the exec
 codex mcp add adg-demo -- "$(command -v adg)" --policy "$PWD/examples/demo.toml" serve --lock "$PWD/target/quickstart/review.json"
 ```
 
-The sole tool, get_policy_decision, takes an empty object and returns a JSON summary as text. Restart the process after any change or evidence expiry. The server accepts no caller-selected paths, network access, approval or install operations. Large reports set summary_only, retain the decision and input digest and return up to 25 versions and 12 findings. Use the CLI for all details. Limits are 64 KiB per summary, 100 successful calls and 1 MiB of inbound session data. A local protocol test covers initialization, listing, parity and rejected calls. Generated commands are tested over stdio. A Claude Code connection was verified with temporary settings. The other clients have protocol tests only.
+The sole snapshot tool, get_policy_decision, takes an empty object and returns a JSON summary as text. Restart the process after any change or evidence expiry. The server accepts no caller-selected paths, network access, approval or install operations. Large reports set summary_only, retain the decision and input digest and return up to 25 versions and 12 findings. Use the CLI for all details. Limits are 64 KiB per summary, 100 successful calls and 1 MiB of inbound session data. A local protocol test covers initialization, listing, parity and rejected calls. Generated commands are tested over stdio. A Claude Code connection was verified with temporary settings. See the [client verification scope](agent-setup.md#verification-boundary) for live mode.

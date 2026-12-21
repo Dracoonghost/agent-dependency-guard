@@ -7,7 +7,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-24.04, macos-15]
-        toolchain: ["1.94.0", stable]
+        toolchain: ["1.95.0", stable]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -52,14 +52,24 @@ jobs:
       - run: python3 tests/test_staging.py
       - run: python3 tests/test_mcp.py
       - run: python3 tests/test_connect.py
-      - name: Verify staging with a separate Linux guest
+      - run: python3 tests/test_agent_flow.py
+      - run: python3 tests/test_detection.py
+      - run: python3 tests/test_indicator_accuracy.py
+      - run: python3 tests/test_phase1.py
+      - run: python3 tests/test_behavior.py
+      - run: python3 tests/test_threat_library.py
+      - run: python3 tests/test_remote_workflows.py
+      - run: python3 tests/test_source_guards.py
+      - run: python3 tests/test_notices.py
+      - run: python3 tests/test_git_protection.py
+      - name: Verify managed handoff with a separate Linux guest
         if: matrix.os == 'ubuntu-24.04' && matrix.toolchain == 'stable' && github.event_name == 'push'
         run: python3 tests/isolated_linux.py
       - name: Build and smoke-test the CLI preview
         id: preview
         if: matrix.toolchain == 'stable' && github.event_name == 'push'
         run: |
-          cargo build --release --locked --features mcp
+          sh packaging/build-preview.sh
           bundle=$(sh packaging/bundle.sh)
           sh tests/test_bundle.sh "$bundle"
           sh tests/test_preview.sh "$bundle"

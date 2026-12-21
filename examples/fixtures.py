@@ -7,13 +7,15 @@ from pathlib import Path
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED, ZIP_STORED
 
 
-def make(directory, name, paths, *, version="1.0", metadata="", stored=False, corrupt=False, universal=False):
+def make(directory, name, paths, *, version="1.0", metadata="", contents=None, stored=False, corrupt=False, universal=False):
     dist = name.replace("-", "_")
     stem = f"{dist}-{version}"
     info = stem + ".dist-info"
     tag = "py2.py3" if universal else "py3"
     output = Path(directory) / (stem + f"-{tag}-none-any.whl")
     files = {path: b"# Inert ADG fixture\n" for path in paths}
+    if contents:
+        files.update(contents)
     files[info + "/METADATA"] = (
         f"Metadata-Version: 2.5\nName: {name}\nVersion: {version}\n{metadata}\n"
     ).encode()

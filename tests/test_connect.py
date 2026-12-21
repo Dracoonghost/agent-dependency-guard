@@ -27,7 +27,7 @@ class Connect(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="adg test ") as d:
             path = Path(d)/"gradle.lockfile"
             path.write_text("org.test:a:1.0=runtime")
-            for client in ["codex","claude","cursor","gemini"]:
+            for client in ["codex","claude","cursor","gemini","kiro"]:
                 with self.subTest(client=client):
                     conf = self.config(client,"--audit",path)
                     self.assertEqual(Path(conf["command"]),ADG.resolve())

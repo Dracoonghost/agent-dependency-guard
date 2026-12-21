@@ -22,12 +22,15 @@ out="$PWD/target/adg-$version-$(uname -m).pkg"
 [ ! -e "$out" ] && [ ! -L "$out" ] || exit 2
 temp=$(mktemp -d "$PWD/target/notarize.XXXXXXXX")
 trap 'rm -rf "$temp"' EXIT
-mkdir "$temp/payload"
-chmod 755 "$temp/payload"
-install -m 755 "$bin" "$temp/payload/adg"
-codesign --force --options runtime --timestamp --sign "$ADG_APP_ID" "$temp/payload/adg"
-codesign --verify --strict --verbose=2 "$temp/payload/adg"
-pkgbuild --root "$temp/payload" --install-location /usr/local/bin --ownership recommended \
+docs="$temp/payload/share/doc/adg"
+python3 -I packaging/notices.py > "$temp/THIRD-PARTY-NOTICES.txt"
+mkdir -p "$temp/payload/bin" "$docs"
+chmod 755 "$temp/payload" "$temp/payload/bin" "$temp/payload/share" "$temp/payload/share/doc" "$docs"
+install -m 755 "$bin" "$temp/payload/bin/adg"
+install -m 644 LICENSE "$temp/THIRD-PARTY-NOTICES.txt" "$docs/"
+codesign --force --options runtime --timestamp --sign "$ADG_APP_ID" "$temp/payload/bin/adg"
+codesign --verify --strict --verbose=2 "$temp/payload/bin/adg"
+pkgbuild --root "$temp/payload" --install-location /usr/local --ownership recommended \
     --identifier com.github.dracoonghost.adg --version "$version" \
     --sign "$ADG_INSTALLER_ID" --timestamp "$temp/adg.pkg"
 pkgutil --check-signature "$temp/adg.pkg"

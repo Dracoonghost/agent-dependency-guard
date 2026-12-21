@@ -12,6 +12,18 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+#[cfg(feature = "managed")]
+#[path = "managed.rs"]
+mod managed;
+#[cfg(feature = "managed")]
+pub use managed::publish;
+
+fn serial(root: &Path) -> Result<fs::File> {
+    check_vault(root)?;
+    let lock = fs::File::open(root)?;
+    lock.lock()?;
+    Ok(lock)
+}
 fn now() -> Result<u64> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
 }
@@ -53,7 +65,16 @@ fn inspect(root: &Path) -> Result<(Report, Inventory, String)> {
         262144,
     )?)?)?;
     ensure!(policy.require_advisories, "required evidence");
+    // Compile and exercise the trusted, built-in rules before starting any
+    // wheel's archive deadline. Never issue a plan with a broken scanner.
+    ensure!(
+        crate::signals::signature_self_test(),
+        "signature self-test failed"
+    );
     let mut report = Report::new(&policy, now()?);
+    report
+        .checks
+        .insert("staging-signature-self-test".into(), "passed".into());
     let wheels = lock::review(&root.join("review.json"), &mut report)?;
     ensure!(
         report
@@ -93,6 +114,15 @@ fn inspect(root: &Path) -> Result<(Report, Inventory, String)> {
         "staging-executable-sha256".into(),
         digest(&bounded(&std::env::current_exe()?, 128 * 1024 * 1024)?),
     );
+    #[cfg(feature = "managed")]
+    managed::bind(root, &mut report)?;
+    #[cfg(not(feature = "managed"))]
+    ensure!(
+        root.join("managed.json")
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound),
+        "managed build required"
+    );
     let id = digest(&serde_json::to_vec(&(
         "inactive-tree-v2",
         root.canonicalize()?,
@@ -116,7 +146,34 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
     f.sync_all()?;
     Ok(())
 }
+fn not_rejected(root: &Path, id: &str) -> Result<()> {
+    ensure!(
+        id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()),
+        "plan digest"
+    );
+    ensure!(
+        root.join(format!("rejected-{id}"))
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound),
+        "plan rejected"
+    );
+    Ok(())
+}
+
+pub fn reject(root: &Path, id: &str) -> Result<Value> {
+    let _guard = serial(root)?;
+    not_rejected(root, id)?;
+    let decision = json!({"plan":id,"operator_uid":root.metadata()?.uid(),"rejected_at":now()?,"outcome":"rejected","install_authorized":false});
+    write_new(
+        &root.join(format!("rejected-{id}")),
+        &serde_json::to_vec(&decision)?,
+    )?;
+    Ok(decision)
+}
+
 pub fn approve(root: &Path, id: &str) -> Result<Value> {
+    let _guard = serial(root)?;
+    not_rejected(root, id)?;
     let (_, _, current) = inspect(root)?;
     ensure!(current == id, "plan changed");
     let dir = tempfile::Builder::new()
@@ -139,7 +196,7 @@ pub fn approve(root: &Path, id: &str) -> Result<Value> {
     Ok(record)
 }
 
-fn verify(base: &Path, dir: &Path, expected: &mut Inventory) -> Result<()> {
+fn verify(base: &Path, dir: &Path, expected: &mut Inventory, mode: u32) -> Result<()> {
     ensure!(
         dir.symlink_metadata()?.is_dir() && dir.strip_prefix(base)?.components().count() <= 32,
         "tree directory"
@@ -150,13 +207,13 @@ fn verify(base: &Path, dir: &Path, expected: &mut Inventory) -> Result<()> {
         let item = item?;
         let path = item.path();
         if item.file_type()?.is_dir() {
-            verify(base, &path, expected)?
+            verify(base, &path, expected, mode)?
         } else {
             let name = path.strip_prefix(base)?.to_str().context("member")?;
             ensure!(
                 item.file_type()?.is_file()
                     && item.metadata()?.nlink() == 1
-                    && item.metadata()?.mode() & 0o7777 == 0o400
+                    && item.metadata()?.mode() & 0o7777 == mode
                     && expected.remove(name).context("unexpected file")?
                         == digest(&bounded(&path, 25 * 1024 * 1024)?),
                 "inventory mismatch"
@@ -177,6 +234,7 @@ fn approval(root: &Path, dir: &Path, receipt: &str) -> Result<Value> {
             && record["install_authorized"] == false,
         "receipt mismatch"
     );
+    not_rejected(root, record["plan"].as_str().context("plan")?)?;
     Ok(record)
 }
 
@@ -203,7 +261,7 @@ fn build(root: &Path, dir: &Path, receipt: &str) -> Result<Value> {
             Ok(())
         })?;
     }
-    verify(temp.path(), temp.path(), &mut expected)?;
+    verify(temp.path(), temp.path(), &mut expected, 0o400)?;
     ensure!(
         expected.is_empty() && inspect(root)?.2 == id && valid(),
         "final verification"
@@ -249,7 +307,7 @@ pub fn recheck(root: &Path, receipt: &str) -> Result<Value> {
     let (_, mut expected, id) = inspect(root)?;
     ensure!(record["plan"] == id && result["plan"] == id, "changed plan");
     let tree = dir.join("tree");
-    verify(&tree, &tree, &mut expected)?;
+    verify(&tree, &tree, &mut expected, 0o400)?;
     ensure!(expected.is_empty(), "missing entries");
     Ok(
         json!({"receipt":receipt,"plan":id,"outcome":"rechecked-inactive","install_authorized":false}),
@@ -257,6 +315,7 @@ pub fn recheck(root: &Path, receipt: &str) -> Result<Value> {
 }
 
 pub fn prepare(root: &Path, receipt: &str) -> Result<Value> {
+    let _guard = serial(root)?;
     let dir = receipt_dir(root, receipt)?;
     write_new(&dir.join("consumed"), now()?.to_string().as_bytes())?;
     let result = build(root, &dir, receipt);

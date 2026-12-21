@@ -67,6 +67,7 @@ function filter(){
 function show(){
  const r=active[el('source').selectedIndex],fs=r.findings;
  el('scope').textContent=r.ecosystem+' · '+r.scope.replaceAll('-',' ')+(r.wheels!==undefined?' · '+r.wheels+' wheels inspected':'');
+ if(r.assessment){const a=r.assessment;el('scope').textContent+=' · Local '+(a.local||'NOT_CHECKED')+' · Advisories '+a.advisories+(a.advisory_decision?' ('+a.advisory_decision+')':'')+' · YARA-X '+a.signatures.files_scanned+' files, '+a.signatures.files_matched+' matched'+(a.signatures.incomplete?' (incomplete)':a.signatures.separated_dns_comments?' (DNS markers in separate comment sentences only)':'');}
  el('count').textContent=r.versions.length;el('total').textContent=fs.length;el('blocks').textContent=fs.filter(f=>f.decision==='BLOCK').length;
  el('decision').textContent=r.decision;el('decision').className='badge '+r.decision;
  el('hint').textContent=({BLOCK:'Stop and review the blocked dependency before proceeding.',UNKNOWN:'Evidence is incomplete. Review the missing checks below.',ALLOW:'The evaluated checks passed within this scope. Other risks may remain.',REVIEW:'Review the evidence before proceeding.'})[r.decision];

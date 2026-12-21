@@ -51,7 +51,7 @@ class Workspace(unittest.TestCase):
         out = subprocess.check_output([ADG], cwd=self.d, text=True, env={"PATH":""})
         self.assertIn("React", out)
         self.assertIn("Firebase", out)
-        self.assertIn("adg demo", out)
+        self.assertIn("adg check package.json", out)
         self.assertNotIn("secret", out)
 
     def test_large_cached_inventory(self):

@@ -4,7 +4,7 @@ This development exercise compares a review decision with the files written by a
 
 ## Repeat the scanner checks
 
-From the repository root with Python 3 and Rust 1.94 or newer, run the following.
+From the repository root with Python 3 and Rust 1.95 or newer, run the following.
 
 ```sh
 cargo build --locked

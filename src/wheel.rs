@@ -19,6 +19,8 @@ pub struct Wheel {
     pub extras: BTreeSet<String>,
     #[serde(skip)]
     pub requires_python: Option<String>,
+    #[serde(skip)]
+    pub signals: crate::signals::Scan,
     pub concerns: BTreeSet<String>,
 }
 
@@ -59,12 +61,19 @@ pub fn parse(filename: &str, data: &[u8]) -> Result<Wheel> {
     let (dist, ver) = prefix.split_once('-').context("wheel name")?;
     let name = canonical(dist)?;
     ensure!(
-        !dist.contains('.') && valid_version(ver),
+        dist.split('.').all(|part| canonical(part).is_ok()) && valid_version(ver),
         "unsupported filename"
     );
     let dir = format!("{prefix}.dist-info");
     let aux = format!("{prefix}.data/");
-    let entries = archive::read(data)?;
+    let mut signals = crate::signals::Scan::default();
+    let entries = archive::inspect(data, |path, bytes| {
+        signals.signature(path, bytes);
+        if crate::signals::source(path) {
+            signals.inspect(path, bytes);
+        }
+        Ok(())
+    })?;
     let get = |field: &str| {
         entries
             .get(&format!("{dir}/{field}"))
@@ -73,17 +82,25 @@ pub fn parse(filename: &str, data: &[u8]) -> Result<Wheel> {
     };
     let meta = get("METADATA")?;
     let wheel = get("WHEEL")?;
-    for s in [meta, wheel] {
-        ensure!(
-            s.lines()
-                .take_while(|l| !l.is_empty())
-                .all(|l| l.len() <= 8192
-                    && !l.starts_with(char::is_whitespace)
-                    && l.split_once(':').is_some_and(|(name, _)| !name.is_empty()
-                        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
-                    && !l.chars().any(char::is_control)),
-            "unsupported headers"
-        );
+    for (s, metadata) in [(meta, true), (wheel, false)] {
+        let mut license = false;
+        for line in s.lines().take_while(|l| !l.is_empty()) {
+            ensure!(
+                line.len() <= 8192 && !line.chars().any(char::is_control),
+                "unsupported headers"
+            );
+            // Only this ignored free-text field may span space-indented lines.
+            // headers() compares the exact key and never trims leading spaces.
+            if license && line.starts_with(' ') {
+                continue;
+            }
+            let (key, _) = line.split_once(':').context("unsupported headers")?;
+            ensure!(
+                !key.is_empty() && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'),
+                "unsupported headers"
+            );
+            license = metadata && key.eq_ignore_ascii_case("License");
+        }
     }
     ensure!(
         canonical(one(meta, "Name")?)? == name
@@ -158,6 +175,7 @@ pub fn parse(filename: &str, data: &[u8]) -> Result<Wheel> {
         );
     }
     let mut w = Wheel {
+        signals,
         extras,
         requires_python: python.first().map(|s| s.to_string()),
         name,
@@ -180,12 +198,26 @@ pub fn parse(filename: &str, data: &[u8]) -> Result<Wheel> {
             && w.shared.len() + w.declared.len() <= 256,
         "header count"
     );
+    // Preserve the verified inventory without widening the layouts that
+    // can be approved by the resolver or staging code.
+    if dist.contains('.') {
+        w.concerns.insert("dotted-distribution".into());
+    }
     let mut folded = BTreeSet::new();
     for key in entries.keys() {
+        if key.contains('{') {
+            w.concerns.insert("literal-template-directory".into());
+        }
         if key.starts_with(&format!("{dir}/")) {
             continue;
         }
         let path = if let Some(rest) = key.strip_prefix(&aux) {
+            // These destinations are outside the import inventory. Retain the
+            // RECORD-verified source evidence, but never clear this layout.
+            if rest.starts_with("data/") || rest.starts_with("scripts/") {
+                w.concerns.insert("unsupported-relocation".into());
+                continue;
+            }
             rest.strip_prefix("purelib/")
                 .or_else(|| rest.strip_prefix("platlib/"))
                 .context("unsupported relocation")?
@@ -194,8 +226,8 @@ pub fn parse(filename: &str, data: &[u8]) -> Result<Wheel> {
         };
         let root = path.split('/').next().unwrap_or_default();
         ensure!(
-            !root.ends_with(".dist-info")
-                && !root.ends_with(".data")
+            !root.to_ascii_lowercase().ends_with(".dist-info")
+                && !root.to_ascii_lowercase().ends_with(".data")
                 && folded.insert(path.to_ascii_lowercase()),
             "conflicting layout"
         );
@@ -204,9 +236,11 @@ pub fn parse(filename: &str, data: &[u8]) -> Result<Wheel> {
         if lower.ends_with(".py") && !path.ends_with(".py") {
             w.concerns.insert("ambiguous-case".into());
         }
-        if [".pth", ".so", ".pyd", ".pyc", ".dll", ".dylib"]
-            .iter()
-            .any(|e| lower.ends_with(e))
+        if [
+            ".pth", ".so", ".pyd", ".pyc", ".dll", ".dylib", ".node", ".wasm", ".exe",
+        ]
+        .iter()
+        .any(|e| lower.ends_with(e))
             || matches!(lower.as_str(), "sitecustomize.py" | "usercustomize.py")
         {
             w.concerns.insert("unsupported-load-path".into());
@@ -231,6 +265,14 @@ pub fn parse(filename: &str, data: &[u8]) -> Result<Wheel> {
         } else if path.contains('/') && identifier(root) {
             w.imports.insert(root.into());
         }
+    }
+    for path in &folded {
+        ensure!(
+            !path
+                .match_indices('/')
+                .any(|(i, _)| folded.contains(&path[..i])),
+            "file/directory conflict"
+        );
     }
     if !headers(meta, "Import-Name").is_empty() && w.declared.is_empty() && !w.imports.is_empty() {
         w.concerns.insert("empty-import-claim".into());

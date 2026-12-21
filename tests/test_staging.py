@@ -45,8 +45,9 @@ class Staging(unittest.TestCase):
         return json.loads(result.stdout)
 
     def receipt(self):
-        plan = self.cli(0, "review")["plan"]
-        return self.cli(0, "approve", plan)["receipt"]
+        review = self.cli(0, "review")
+        self.assertEqual(review["report"]["checks"]["staging-signature-self-test"], "passed")
+        return self.cli(0, "approve", review["plan"])["receipt"]
 
     def test_concurrent_prepare(self):
         token = self.receipt()
@@ -100,6 +101,27 @@ class Staging(unittest.TestCase):
         evidence(self.cache, self.key, {}, age=86401)
         self.cli(2, "review")
 
+    def test_operator_rejects_and_revokes(self):
+        plan = self.cli(0,"review")["plan"]
+        receipt = self.cli(0,"approve",plan)["receipt"]
+        self.assertEqual(self.cli(0,"reject",plan)["outcome"], "rejected")
+        self.cli(2,"approve",plan)
+        self.cli(2,"prepare",receipt)
+        self.assertFalse((self.d/receipt/"tree").exists())
+        self.cli(2,"reject","../untrusted")
+        self.cli(2,"reject",plan)
+
+    def test_veto_after_preparation(self):
+        plan = self.cli(0,"review")["plan"]
+        receipt = self.cli(0,"approve",plan)["receipt"]
+        self.cli(0,"prepare",receipt)
+        self.cli(0,"reject",plan)
+        self.cli(2,"verify",receipt)
+
+    def test_managed_binding_must_be_valid(self):
+        (self.d/"managed.json").write_text("{}")
+        self.cli(2,"review")
+
     def test_expired(self):
         token = self.receipt()
         record = self.d / token / "approval.json"
@@ -121,6 +143,13 @@ class Staging(unittest.TestCase):
     def test_unsupported_layout(self):
         self.wheel.unlink()
         self.fixture(["sample.py","sample/data.bin"])
+        self.cli(2, "review")
+        for scheme in ("scripts", "data"):
+            self.wheel.unlink()
+            self.fixture(["sample.py", f"sample-1.0.data/{scheme}/extra"])
+            self.cli(2, "review")
+        self.wheel.unlink()
+        self.fixture(["sample/{{folder}}/template.py"])
         self.cli(2, "review")
 
     def test_untrusted(self):

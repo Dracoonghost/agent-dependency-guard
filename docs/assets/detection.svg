@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 330" width="1080" height="330" role="img" aria-labelledby="title desc">
+  <title id="title">How ADG checks files offline</title>
+  <desc id="desc">12 custom YARA-X rules check combinations of byte patterns. One looks for credential file names and a webhook address. 33 Rust checks inspect source structure and behavior. One flags charset validation after decoder setup. Both examples request human review.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".54">
+      <stop stop-color="#0a2d38"/><stop offset=".55" stop-color="#0b1c30"/><stop offset="1" stop-color="#18253a"/>
+    </linearGradient>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#adc7d9" opacity=".16"/>
+    </pattern>
+  </defs>
+  <rect width="1080" height="330" rx="24" fill="url(#bg)"/>
+  <rect width="1080" height="330" rx="24" fill="url(#grid)"/>
+  <path d="M540 34V248" stroke="#3f536b"/>
+  <g font-family="Arial, Helvetica, sans-serif" fill="#f4fbff">
+    <g fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <g transform="translate(39 35)" stroke="#55ebce">
+        <path d="M0 15V4Q0 0 4 0H15M35 0H46Q50 0 50 4V15M50 34V45Q50 49 46 49H35M15 49H4Q0 49 0 45V34"/>
+        <path d="M10 12V37M16 12V37M25 12V37M31 12V37M40 12V37" stroke-width="3.5"/>
+        <path d="M-4 24H54" stroke="#fff"/>
+      </g>
+      <g transform="translate(582 34)" stroke="#ffbd7d">
+        <path d="M8 14V34H42V14M25 34V44"/>
+        <rect x="0" y="0" width="16" height="14" rx="3"/><rect x="34" y="0" width="16" height="14" rx="3"/>
+        <circle cx="25" cy="47" r="6" fill="#ffbd7d"/>
+      </g>
+    </g>
+    <g font-size="33" font-weight="bold">
+      <text x="111" y="71"><tspan fill="#55ebce">12</tspan> custom YARA-X rules</text>
+      <text x="653" y="71"><tspan fill="#ffbd7d">33</tspan> Rust checks</text>
+    </g>
+    <g font-size="21" fill="#c5d9e6">
+      <text x="39" y="125">Which patterns appear together in a file?</text>
+      <text x="581" y="125">In what order do operations happen?</text>
+    </g>
+    <g fill="#081927" stroke-width="1.5">
+      <rect x="39" y="152" width="459" height="88" rx="12" stroke="#327b76"/>
+      <rect x="581" y="152" width="459" height="88" rx="12" stroke="#84614a"/>
+    </g>
+    <g font-size="20" font-family="Menlo, Consolas, monospace">
+      <text x="61" y="187" fill="#70f3d5">.npmrc  +  .pypirc</text>
+      <text x="61" y="217">+ webhook address</text>
+      <text x="603" y="187"><tspan fill="#ffbd7d">01</tspan>  Set up decoder</text>
+      <text x="603" y="217"><tspan fill="#ffbd7d">02</tspan>  Check charset</text>
+    </g>
+    <g stroke-width="2" stroke="#7191a7" fill="none">
+      <path d="M269 241V284H452M810 241V284H628"/>
+    </g>
+    <rect x="451" y="264" width="178" height="40" rx="20" fill="#ffca8c"/>
+    <text x="540" y="291" text-anchor="middle" font-size="19" font-weight="bold" letter-spacing="2" fill="#142337">REVIEW</text>
+  </g>
+</svg>

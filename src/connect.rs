@@ -3,17 +3,21 @@ use anyhow::{Context, Result, ensure};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Copy, clap::ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Client {
     Codex,
     Claude,
     Cursor,
     Gemini,
+    Kiro,
 }
 
 #[derive(clap::Args)]
 #[group(required = true, multiple = false)]
 pub struct Input {
+    /// Review new exact package coordinates on each call. No installation tools.
+    #[arg(long)]
+    pub live: bool,
     /// ADG Python JSON lock and adjacent wheels.
     #[arg(long)]
     pub lock: Option<PathBuf>,
@@ -22,7 +26,7 @@ pub struct Input {
     pub audit: Option<PathBuf>,
 }
 
-fn literal(path: &Path) -> Result<String> {
+pub fn literal(path: &Path) -> Result<String> {
     let path = path.canonicalize()?;
     let s = path.to_str().context("unicode path")?;
     ensure!(
@@ -38,22 +42,30 @@ pub fn render(
     cache: Option<PathBuf>,
     json_output: bool,
 ) -> Result<u8> {
-    let (flag, path) = if let Some(path) = input.lock {
-        let policy = adg::Policy::parse(adg::DEFAULT_POLICY)?;
-        adg::lock::review(&path, &mut adg::Report::new(&policy, 0))?;
-        ("--lock", path)
+    let mut args = if input.live {
+        vec![
+            "serve".to_owned(),
+            "--live".to_owned(),
+            "--offline".to_owned(),
+        ]
     } else {
-        let path = input.audit.context("audit file")?;
-        crate::workspace::review(&path, false, None)?;
-        ("--audit", path)
+        let (flag, path) = if let Some(path) = input.lock {
+            let policy = adg::Policy::parse(adg::DEFAULT_POLICY)?;
+            adg::lock::review(&path, &mut adg::Report::new(&policy, 0))?;
+            ("--lock", path)
+        } else {
+            let path = input.audit.context("audit file")?;
+            crate::workspace::review(&path, false, None)?;
+            ("--audit", path)
+        };
+        vec![
+            "serve".to_owned(),
+            flag.to_owned(),
+            literal(&path)?,
+            "--offline".to_owned(),
+        ]
     };
     let command = literal(&std::env::current_exe()?)?;
-    let mut args = vec![
-        "serve".to_owned(),
-        flag.to_owned(),
-        literal(&path)?,
-        "--offline".to_owned(),
-    ];
     if let Some(dir) = cache {
         adg::sources::Sources::new(false, Some(dir.clone()))?;
         args.extend(["--cache".to_owned(), literal(&dir)?]);

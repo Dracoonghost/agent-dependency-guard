@@ -22,7 +22,6 @@ pub(crate) const LOCKS: &[(&str, &str)] = &[
     ("packages.lock.json", "NuGet"),
 ];
 const SIGNS: &[(&str, &str)] = &[
-    ("package.json", "JavaScript / TypeScript"),
     ("bun.lock", "Bun"),
     ("Cargo.toml", "Rust"),
     ("go.mod", "Go"),
@@ -102,6 +101,25 @@ pub fn discover(dir: &Path) -> Result<(Vec<Value>, Vec<String>)> {
     for &(file, eco) in LOCKS {
         add(file, eco, "advisories", Some(format!("adg audit {file}")))?;
     }
+    for name in [
+        "package.json",
+        "binding.gyp",
+        "setup.py",
+        "sitecustomize.py",
+        "usercustomize.py",
+    ] {
+        let stack = if name.ends_with(".py") {
+            "Python"
+        } else {
+            "npm"
+        };
+        add(
+            name,
+            stack,
+            "static indicators",
+            Some(format!("adg check {name}")),
+        )?;
+    }
     for &(file, stack) in SIGNS {
         add(file, stack, "detected only", None)?
     }
@@ -180,7 +198,14 @@ type Pins = BTreeSet<(String, String)>;
 fn field<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
     v.get(k).and_then(Value::as_str).context("missing field")
 }
-fn parse(file: &str, bytes: &[u8]) -> Result<Pins> {
+pub(crate) fn parse(file: &str, bytes: &[u8]) -> Result<Pins> {
+    let mut incomplete = false;
+    let pins = parse_available(file, bytes, &mut incomplete)?;
+    ensure!(!incomplete, "unsupported entries");
+    Ok(pins)
+}
+
+fn parse_available(file: &str, bytes: &[u8], incomplete: &mut bool) -> Result<Pins> {
     let mut pins = Pins::new();
     let mut push = |name: &str, version: &str| -> Result<()> {
         let maven = matches!(file, "gradle.lockfile" | "dependency-tree.json");
@@ -210,6 +235,14 @@ fn parse(file: &str, bytes: &[u8]) -> Result<Pins> {
                     .all(|b| b.is_ascii_alphanumeric() || b".+-_".contains(&b)),
             "unsupported pin"
         );
+        if file == "package-lock.json" || file == "npm-shrinkwrap.json" {
+            crate::request::Package {
+                ecosystem: "npm".into(),
+                name: name.into(),
+                version: version.into(),
+            }
+            .normalized()?;
+        }
         pins.insert((name.into(), version.into()));
         ensure!(pins.len() <= 5000, "inventory too large");
         Ok(())
@@ -256,7 +289,7 @@ fn parse(file: &str, bytes: &[u8]) -> Result<Pins> {
             }
         }
         _ => {
-            let data: Value = serde_json::from_slice(bytes)?;
+            let data = crate::npm::object(bytes)?;
             match file {
                 "composer.lock" => {
                     for k in ["packages", "packages-dev"] {
@@ -295,42 +328,75 @@ fn parse(file: &str, bytes: &[u8]) -> Result<Pins> {
                         if path.is_empty() {
                             continue;
                         }
-                        let name = path.rsplit_once("node_modules/").context("workspace")?.1;
-                        ensure!(
-                            field(item, "resolved")?.starts_with("https://registry.npmjs.org/")
-                                && item.get("link").is_none(),
-                            "non-registry"
-                        );
-                        let actual = match item.get("name") {
-                            Some(v) => v.as_str().context("alias")?,
-                            None => name,
+                        // Keep checking supported pins offline even if a sibling is
+                        // unscannable. Public queries still reject partial input.
+                        let mut add = || -> Result<()> {
+                            let name = crate::npm::installed_name(path).context("workspace")?;
+                            ensure!(
+                                crate::npm::registry(field(item, "resolved")?)
+                                    && item.get("link").is_none(),
+                                "non-registry"
+                            );
+                            let actual = match item.get("name") {
+                                Some(v) => v.as_str().context("alias")?,
+                                None => name,
+                            };
+                            let version = field(item, "version")?;
+                            if !crate::npm::artifact_matches(
+                                field(item, "resolved")?,
+                                actual,
+                                version,
+                            ) {
+                                *incomplete = true;
+                            }
+                            push(actual, version)
                         };
-                        push(actual, field(item, "version")?)?;
+                        if add().is_err() {
+                            *incomplete = true;
+                        }
                     }
                 }
             }
         }
     }
-    ensure!(!pins.is_empty(), "empty inventory");
+    ensure!(
+        !pins.is_empty() && pins.len() <= 5000,
+        "empty or oversized inventory"
+    );
     Ok(pins)
 }
 
 pub fn review(path: &Path, public: bool, cache: Option<PathBuf>) -> Result<(Report, Value)> {
     let file = path.file_name().and_then(|s| s.to_str()).context("lock")?;
+    let data = bounded(path, 8 * 1024 * 1024)?;
+    let policy = Policy::parse(adg::DEFAULT_POLICY)?;
+    review_data(file, &data, public, cache, &policy)
+}
+
+pub fn review_data(
+    file: &str,
+    data: &[u8],
+    public: bool,
+    cache: Option<PathBuf>,
+    policy: &Policy,
+) -> Result<(Report, Value)> {
     let eco = LOCKS
         .iter()
         .find(|(f, _)| *f == file)
         .context("unsupported file")?
         .1;
-    let data = bounded(path, 8 * 1024 * 1024)?;
-    let pins = parse(file, &data)?;
-    let policy = Policy::parse(adg::DEFAULT_POLICY)?;
+    let mut incomplete = false;
+    let pins = parse_available(file, data, &mut incomplete)?;
+    ensure!(!public || !incomplete, "unsupported public inventory");
     let mut report = Report::new(
-        &policy,
+        policy,
         SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
     );
     report.scope = "advisories-only";
     report.checks.clear();
+    if incomplete {
+        report.incomplete("npm.inventory-incomplete", file);
+    }
     if !public && cache.is_none() {
         report.finding(
             adg::Decision::Unknown,
@@ -347,10 +413,10 @@ pub fn review(path: &Path, public: bool, cache: Option<PathBuf>) -> Result<(Repo
     } else {
         let sources = Sources::new(public, cache)?.limit_requests(100);
         for (name, version) in &pins {
-            sources.lookup(eco, name, version, &policy, &mut report)
+            sources.lookup(eco, name, version, policy, &mut report)
         }
     }
-    let value = json!({"schema_version":1,"scope":report.scope,"ecosystem":eco,"manifest":file,"input_sha256":adg::digest(&data),"evaluated_at":report.evaluated_at,"versions":pins,"checks":report.checks,"findings":report.findings,"decision":report.decision,"install_authorized":false});
+    let value = json!({"schema_version":1,"scope":report.scope,"ecosystem":eco,"manifest":file,"input_sha256":adg::digest(data),"evaluated_at":report.evaluated_at,"versions":pins,"checks":report.checks,"assessment":report.assessment,"findings":report.findings,"decision":report.decision,"install_authorized":false});
     Ok((report, value))
 }
 pub fn audit(path: &Path, public: bool, cache: Option<PathBuf>, json_output: bool) -> Result<u8> {
@@ -366,6 +432,7 @@ pub fn audit(path: &Path, public: bool, cache: Option<PathBuf>, json_output: boo
             pins.len(),
             eco
         );
+        crate::check::display_assessment(&value);
         for pin in pins.iter().take(30) {
             println!(
                 "  {}  {}",

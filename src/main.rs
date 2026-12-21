@@ -5,9 +5,18 @@ mod connect;
 mod contribute;
 mod demo;
 mod diagnostics;
+mod git;
+#[cfg(feature = "mcp")]
+mod hook;
 mod locks;
 #[cfg(feature = "mcp")]
 mod mcp;
+mod npm;
+mod request;
+#[cfg(all(unix, feature = "mcp"))]
+mod settings_fs;
+#[cfg(feature = "mcp")]
+mod setup;
 mod ui;
 mod workspace;
 use adg::{Decision, Policy, Report, bounded, lock::pin, sources::Sources};
@@ -84,7 +93,7 @@ enum Command {
     },
     /// List locked versions. Query OSV only with explicit --public.
     Audit { path: Option<PathBuf> },
-    /// Check a rule pack and its fixtures without activating it.
+    /// List embedded threat rules or validate a community pack.
     Rules {
         #[command(subcommand)]
         action: RuleAction,
@@ -100,10 +109,22 @@ enum Command {
         #[command(subcommand)]
         action: contribute::Action,
     },
-    /// Check local py3 or py2.py3 pure Python wheels together.
+    /// Review pure wheels together or inspect one source, manifest or npm archive.
     Inspect {
         #[arg(required = true)]
         wheels: Vec<PathBuf>,
+        /// Trusted SRI digest for one npm .tgz, e.g. sha512-BASE64.
+        #[arg(long)]
+        integrity: Option<String>,
+    },
+    /// Bind a local npm tarball to an exact pin in an existing private cache, without installing.
+    CacheNpm {
+        name: String,
+        version: String,
+        archive: PathBuf,
+        /// Independently trusted SRI digest for this tarball.
+        #[arg(long)]
+        integrity: String,
     },
     /// Resolve a numeric requirement against a local wheel directory, without installing.
     Resolve {
@@ -135,7 +156,32 @@ enum Command {
     },
     /// Check a local JSON lock, selected extras and supported target conditions.
     Plan { lock: PathBuf },
-    /// Serve one offline lock review over MCP stdio. Restart to refresh.
+    /// Check one exact dependency proposal. Public lookups require an explicit flag.
+    Request(request::Package),
+    /// Inspect selected dependency inputs from the committed HEAD tree offline.
+    Head,
+    /// Read Git pre-push records from stdin. BLOCK always stops the push.
+    PrePush {
+        /// Also stop on REVIEW or UNKNOWN.
+        #[arg(long)]
+        strict: bool,
+    },
+    /// Discover clients and preview project-local live MCP and shell hooks.
+    #[cfg(feature = "mcp")]
+    Setup(setup::Setup),
+    /// Preview or apply project agent setup together with Git pre-push protection.
+    #[cfg(feature = "mcp")]
+    Sync(setup::Setup),
+    /// Evaluate one client shell event from stdin without running the command.
+    #[cfg(feature = "mcp")]
+    Hook {
+        #[arg(value_enum)]
+        client: connect::Client,
+        /// Stop recognized direct installs even after an advisory-only pass.
+        #[arg(long)]
+        hold: bool,
+    },
+    /// Serve dynamic package checks (--live) or a fixed snapshot over offline MCP.
     #[cfg(feature = "mcp")]
     Serve {
         #[command(flatten)]
@@ -159,6 +205,15 @@ enum Command {
 #[cfg(all(unix, feature = "staging"))]
 enum StageAction {
     Review,
+    /// Permanently veto a plan in this vault, including outstanding receipts.
+    Reject {
+        digest: String,
+    },
+    /// Hand off one approved tree to a separate Linux guest in an isolated test runner.
+    #[cfg(feature = "managed")]
+    Publish {
+        receipt: String,
+    },
     Approve {
         digest: String,
     },
@@ -172,6 +227,9 @@ enum StageAction {
 }
 #[derive(Subcommand)]
 enum RuleAction {
+    /// Show the built-in YARA-X and Rust source detection library offline.
+    List,
+    /// Check a community rule pack and its fixtures without activating it.
     Validate { file: PathBuf },
 }
 #[derive(Subcommand)]
@@ -181,6 +239,20 @@ enum PolicyAction {
 fn text(path: &std::path::Path) -> Result<String> {
     Ok(String::from_utf8(bounded(path, 256 * 1024)?)?)
 }
+fn policy_text(path: &std::path::Path) -> Result<String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let m = path.symlink_metadata()?;
+        ensure!(
+            m.is_file()
+                && m.mode() & 0o022 == 0
+                && (m.uid() == 0 || m.uid() == rustix::process::geteuid().as_raw()),
+            "unsafe policy file"
+        );
+    }
+    text(path)
+}
 fn is_project_input(pins: &[String]) -> bool {
     let [value] = pins else { return false };
     let path = std::path::Path::new(value);
@@ -188,12 +260,62 @@ fn is_project_input(pins: &[String]) -> bool {
         && (path.is_dir() || adg::project::FILES.iter().any(|name| path.ends_with(name)))
 }
 fn run(args: Args) -> Result<u8> {
+    #[cfg(feature = "mcp")]
+    let sync = matches!(args.command, Command::Sync(_));
+    #[cfg(feature = "mcp")]
+    if let Command::Setup(setup) | Command::Sync(setup) = args.command {
+        ensure!(!args.public && args.rules.is_none(), "offline setup");
+        return setup::run(setup, args.cache, args.policy, args.json, sync);
+    }
+
+    #[cfg(feature = "mcp")]
+    if let Command::Hook { client, hold } = args.command {
+        let policy = (|| {
+            ensure!(
+                !args.public && !args.json && args.rules.is_none(),
+                "offline hook"
+            );
+            let policy = match &args.policy {
+                Some(file) => Policy::parse(&policy_text(file)?)?,
+                None => Policy::parse(adg::DEFAULT_POLICY)?,
+            };
+            ensure!(policy.require_advisories, "fresh evidence");
+            Ok(policy)
+        })();
+        return Ok(hook::run(client, args.cache.as_deref(), hold, policy));
+    }
+
+    if let Command::Inspect {
+        ref wheels,
+        ref integrity,
+    } = args.command
+    {
+        let single = wheels.len() == 1
+            && wheels[0]
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(check::extra);
+        if single {
+            ensure!(
+                !args.public && args.policy.is_none() && args.rules.is_none(),
+                "static inspection only"
+            );
+            return check::run(
+                &wheels[0],
+                None,
+                args.cache,
+                args.json,
+                integrity.as_deref(),
+            );
+        }
+        ensure!(integrity.is_none(), "require a tarball");
+    }
     if let Command::Check { path, wheelhouse } = args.command {
         ensure!(
             !args.public && args.policy.is_none() && args.rules.is_none(),
             "fixed offline policy"
         );
-        return check::run(&path, wheelhouse.as_deref(), args.cache, args.json);
+        return check::run(&path, wheelhouse.as_deref(), args.cache, args.json, None);
     }
     if let Command::Ui {
         path,
@@ -223,6 +345,9 @@ fn run(args: Args) -> Result<u8> {
         );
         let result = match action {
             StageAction::Review => adg::staging::review(&vault),
+            StageAction::Reject { digest } => adg::staging::reject(&vault, &digest),
+            #[cfg(feature = "managed")]
+            StageAction::Publish { receipt } => adg::staging::publish(&vault, &receipt),
             StageAction::Approve { digest } => adg::staging::approve(&vault, &digest),
             StageAction::Verify { receipt } => adg::staging::recheck(&vault, &receipt),
             StageAction::Prepare { receipt } => adg::staging::prepare(&vault, &receipt),
@@ -273,6 +398,32 @@ fn run(args: Args) -> Result<u8> {
             return Ok(2);
         }
         return result;
+    }
+    if matches!(
+        args.command,
+        Command::Rules {
+            action: RuleAction::List
+        }
+    ) {
+        use adg::signals::library::{RULES, VERSION, counts};
+        ensure!(
+            !args.public && args.policy.is_none() && args.cache.is_none() && args.rules.is_none(),
+            "built-in rules only"
+        );
+        let (yara, rust) = counts();
+        if args.json {
+            println!(
+                "{}",
+                serde_json::json!({"version":VERSION,"match_decision":"REVIEW",
+                "yara_x":yara,"rust":rust,"rules":RULES,"network":false,"install_authorized":false})
+            );
+        } else {
+            println!("ADG threat library {VERSION} · {yara} YARA-X · {rust} Rust · REVIEW");
+            for rule in RULES {
+                println!("{}  {}\n  {}", rule.id, rule.evidence, rule.review);
+            }
+        }
+        return Ok(0);
     }
     if let Command::Rules {
         action: RuleAction::Validate { ref file },
@@ -368,11 +519,49 @@ fn run(args: Args) -> Result<u8> {
     }
     let custom = args.policy.is_some();
     let mut p = Policy::parse(&match args.policy {
-        Some(path) => text(&path)?,
+        Some(path) => policy_text(&path)?,
         None => adg::DEFAULT_POLICY.into(),
     })?;
     if let Some(file) = args.rules {
         p.rules = adg::rules::parse(std::str::from_utf8(&bounded(&file, 65536)?)?)?;
+    }
+    if matches!(args.command, Command::Head | Command::PrePush { .. }) {
+        ensure!(!args.public && p.rules.is_empty(), "offline Git review");
+        return git::run(
+            matches!(args.command, Command::PrePush { .. }),
+            matches!(args.command, Command::PrePush { strict: true }),
+            &p,
+            args.cache,
+            args.json,
+        );
+    }
+    if let Command::CacheNpm {
+        name,
+        version,
+        archive,
+        integrity,
+    } = args.command
+    {
+        ensure!(
+            !args.public && !custom && p.rules.is_empty(),
+            "offline npm evidence only"
+        );
+        let cache = args.cache.as_deref().context("private cache required")?;
+        let pin = request::Package {
+            ecosystem: "npm".to_owned(),
+            name,
+            version,
+        };
+        pin.normalized()?;
+        npm::cache::insert(cache, &pin.name, &pin.version, &archive, &integrity)?;
+        return request::run(&pin, &p, Some(cache), false, args.json);
+    }
+    if let Command::Request(ref pkg) = args.command {
+        ensure!(
+            pkg.ecosystem.eq_ignore_ascii_case("pypi") || (!custom && p.rules.is_empty()),
+            "Python policy only"
+        );
+        return request::run(pkg, &p, args.cache.as_deref(), args.public, args.json);
     }
     if matches!(args.command, Command::Doctor | Command::Status) {
         ensure!(!args.public, "offline diagnostics");
@@ -396,6 +585,9 @@ fn run(args: Args) -> Result<u8> {
     #[cfg(feature = "mcp")]
     if let Command::Serve { ref input } = args.command {
         ensure!(!args.public && !args.json, "stdio requires offline mode");
+        if input.live {
+            return mcp::serve_live(p, args.cache);
+        }
         return mcp::serve(
             input.lock.as_deref().context("lock")?,
             &p,
@@ -438,7 +630,7 @@ fn run(args: Args) -> Result<u8> {
                 ),
             }
         }
-        Command::Inspect { wheels } => {
+        Command::Inspect { wheels, .. } => {
             ensure!(wheels.len() <= 100, "too many files");
             let mut size = 0u64;
             for (i, path) in wheels.iter().enumerate() {
@@ -580,10 +772,18 @@ fn run(args: Args) -> Result<u8> {
             Err(_) => report.incomplete("lock.invalid-or-unavailable", "lock"),
         },
         #[cfg(feature = "mcp")]
-        Command::Serve { .. } | Command::Connect { .. } => unreachable!(),
+        Command::Setup(_)
+        | Command::Sync(_)
+        | Command::Serve { .. }
+        | Command::Connect { .. }
+        | Command::Hook { .. } => unreachable!(),
         #[cfg(all(unix, feature = "staging"))]
         Command::Stage { .. } => unreachable!(),
-        Command::Ui { .. }
+        Command::CacheNpm { .. }
+        | Command::Request(_)
+        | Command::Head
+        | Command::PrePush { .. }
+        | Command::Ui { .. }
         | Command::Check { .. }
         | Command::Init { .. }
         | Command::Audit { .. }
@@ -604,6 +804,7 @@ fn run(args: Args) -> Result<u8> {
             format!("{:?}", report.decision).to_uppercase(),
             report.wheels.len()
         );
+        println!("  {}", report.assessment.summary());
         if let Some(inv) = &report.project {
             println!("  {} · {} declarations", inv.manifest, inv.packages.len());
             for (n, item) in inv.packages.iter().take(30) {

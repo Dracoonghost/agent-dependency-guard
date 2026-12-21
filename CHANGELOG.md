@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.2.0-alpha.7 · Package detection and agent install review
+
+- Add seven JavaScript and TypeScript checks for property traversal, query updates, byte limits, stream handling, repeated input scans and task runners. Library 1.4.0 contains 33 Rust indicators and 12 embedded YARA-X signatures.
+- Report omitted source locations in `findings_truncated`, including when the source limit is reached before the report-wide limit.
+- Refresh YARA-X to 1.25.0, Wasmtime to 48.0.12 and the MCP SDK to 3.16.0. Limit the SDK to the local server and standard input/output transport. Use time for date parsing. The minimum Rust version is now 1.95.
+- Add paired offline regression checks for all 12 embedded signatures.
+- Verify third-party notices against locked dependency archives and pinned upstream license texts. Stop packaging on incomplete attribution and remove local build paths from distribution builds.
+
+- Flag selected JavaScript and TypeScript property updates and repeated blob type reads in header construction. Keep the primary agent denial reason and show up to three additional source findings.
+- Review repository API operations that target workflow files. Keep isolated DNS documentation matches visible separately in standalone source reports.
+- Add an offline threat library with `adg rules list`, versioned scan results, seven more YARA-X signatures and five new Rust source checks for sensitive output and file changes.
+- Trace selected outbound data and downloaded programs across local assignments. Review startup writes, browser network hooks, fixed mail copies and inline npm commands.
+- Flag added runtime dependencies in Git comparisons of stable npm patch releases.
+- Report local findings and advisory availability separately. Score supported CVSS vectors in cached records and preserve required evidence checks.
+- Inspect supported source and package bytes with embedded YARA-X signatures and check selected argument flows and npm install behavior.
+- Add operator-only npm archive import for exact pins. Agent checks verify locally supplied archives without running their contents.
+
+- Identify native initialization declarations and Windows TLS callbacks. Check WebAssembly start references and flag direct instantiation calls in JavaScript and TypeScript. These static observations never clear compiled-code gaps.
+- Count native import references, including Windows delay imports, and flag selected API categories. Report WebAssembly memory limits, entry exports and function counts. Compiled packages retain their inspection gaps.
+- Inspect additional npm archive members, including icons, Protobuf declarations and documentation. Report native header permissions, WebAssembly start and import indicators, and embedded lockfile evidence. Compiled behavior remains UNKNOWN.
+- Inspect densely formatted JavaScript in bounded chunks, cover more TypeScript declarations and review simple build recipes. Report binary signatures and WebAssembly import counts while retaining incomplete coverage for compiled behavior.
+- Check common npm metadata and older type-package layouts offline. Review extensionless Node.js commands and tool configuration that can select modules. Improve TypeScript declaration parsing and identify the reason for incomplete source inspection.
+- Retain verified wheel findings for dotted distribution names and literal template directories. Keep these layouts ineligible for staging.
+- Distinguish credential, shell and decoder operations from labels and help text. Cover more HTTP clients, direct imports and native loaders. Ignore empty lifecycle commands and indented path lines in Python startup files.
+- Keep indicators visible on incomplete npm archives and verified wheels with unsupported data destinations. Preserve the incomplete decision and the existing inspection limits.
+- Preserve hard findings alongside incomplete evidence. Check npm registry identity, optional and peer pins, archive layouts, and Python source encodings.
+- Tighten Unix setup and cache permissions, recognize additional indirect install requests and stop both push modes when Git input budgets are exhausted.
+
+- Review Python, JavaScript and TypeScript syntax for static indicators. Include source findings in wheel, CLI, MCP and hook decisions.
+- Review npm lifecycle scripts, sources and lock metadata. Require a trusted digest before opening a local npm tarball.
+- Add `adg sync`, `adg head` and `adg pre-push` for project setup and offline Git object review. Strict mode stops pushes on incomplete evidence and review findings.
+
+- Review a new exact package on each read-only MCP call or with `adg request`.
+- Preview, create and remove project-local MCP and hook files for five client formats. No existing configuration is overwritten.
+- Stop recognized shell installs on missing evidence, a policy violation or a review finding. Optional hold mode stops all recognized direct installs.
+- Add an operator veto to experimental staging and a separately gated disposable Linux handoff. Both stay outside the standard CLI build.
+
 ## 0.2.0-alpha.6 · Review real dependency files
 
 - Open adg-review.html locally and select one of six dependency files. Compare changes against a previous version, inspect review notes and export a JSON report. No installation or network required.
