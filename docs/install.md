@@ -38,7 +38,7 @@ The [v0.2.0-alpha.7 release](https://github.com/Dracoonghost/agent-dependency-gu
 | Computer | CLI download |
 |---|---|
 | Apple silicon Mac, tested on macOS 15 | [adg-macOS-ARM64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-macOS-ARM64.zip) |
-| Linux x86-64, tested on Ubuntu 24.04 | [adg-Linux-X64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-Linux-X64.zip) |
+| Linux x86-64, built on Ubuntu 22.04 with glibc 2.35 | [adg-Linux-X64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-Linux-X64.zip) |
 
 Both include read-only MCP support. Experimental staging is excluded. The Mac executable has no Developer ID signature or notarization. The local Cargo build is the recommended Mac route.
 
