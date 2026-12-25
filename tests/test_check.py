@@ -40,6 +40,61 @@ class Check(unittest.TestCase):
         blob = re.search(r'<script id="data"[^>]*>([^<]+)</script>', out.read_text()).group(1)
         return json.loads(base64.b64decode(blob))["reports"]
 
+    def test_empty_and_detected_only_give_a_working_first_step(self):
+        for name in [None, "Dockerfile"]:
+            if name:
+                (self.root / name).write_text("FROM scratch")
+            before = set(self.root.iterdir())
+            first = subprocess.check_output([ADG], cwd=self.root, text=True, env={"PATH": ""})
+            self.assertIn("adg ui --demo", first)
+            self.assertNotIn("adg check         Review", first)
+            self.assertEqual(before, set(self.root.iterdir()))
+            self.assertEqual(self.check(12)["decision"], "UNKNOWN")
+
+    def test_guidance_follows_the_evidence_and_preserves_severity(self):
+        (self.root / "package.json").write_text("{}")
+        clean = self.check(0)["reports"][0]
+        self.assertIn("Only the manifest", clean["next_step"])
+        self.assertNotIn("--cache", clean["next_step"])
+        (self.root / "go.sum").write_text("example.org/demo v1.0.0 h1:abc")
+        before = self.check(12)
+        advice = next(r for r in before["reports"] if r["manifest"] == "go.sum")
+        self.assertIn("adg audit go.sum --cache DIR", advice["next_step"])
+        self.assertNotIn("--public", advice["next_step"])
+        evidence(self.cache, "advisories:Go:example.org/demo==v1.0.0", {}, age=100000)
+        stale = self.check(12, "go.sum", "--cache", self.cache)["reports"][0]
+        self.assertIn("expired", stale["next_step"])
+        (self.root / "requirements.txt").write_text("sample==1.0")
+        req = self.check(12, "requirements.txt")["reports"][0]
+        self.assertIn("--wheelhouse", req["next_step"])
+        self.assertNotIn("--cache", req["next_step"])
+        p = subprocess.run([ADG, "check"], cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(p.returncode, 12)
+        self.assertIn("2 UNKNOWN", p.stdout)
+        self.assertLess(p.stdout.index("UNKNOWN  go.sum"), p.stdout.index("ALLOW  package.json"))
+
+    def test_archive_binding_consistent_in_terminal_and_html(self):
+        import hashlib
+        import io
+        import tarfile
+        path = self.root / "archive.tgz"
+        with tarfile.open(path, "w:gz") as t:
+            meta = tarfile.TarInfo("package/package.json")
+            meta.size = 2
+            t.addfile(meta, io.BytesIO(b"{}"))
+        unbound = self.check(12, path)["reports"][0]
+        self.assertIn("--integrity", unbound["next_step"])
+        for data, code in [(path.read_bytes(), 0), (b"different", 11)]:
+            sri = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
+            args = [path, "--integrity", sri]
+            result = self.check(code, *args)
+            self.assertEqual(self.html(*args), result["reports"])
+            (self.root / "snapshot.html").unlink()
+        self.check(2, ".", "--integrity", sri)
+        (self.root / "package.json").write_text("{}")
+        self.check(2, "package.json", "--integrity", sri)
+        self.assertFalse((self.root / "package").exists())
+
     def test_mixed_directory(self):
         (self.root / "requirements.txt").write_text("openia>=1")
         (self.root / "go.sum").write_text("example.org/demo v1.0.0 h1:abc")

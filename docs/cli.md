@@ -2,22 +2,32 @@
 
 Run these examples from the repository root after installing the CLI.
 
-For your first check, run `adg check` in the directory containing the dependency files. Run `adg ui` to see the same inputs in a browser. The alpha.7 directory scan reads the four Python manifests, eleven [supported lockfile names](coverage.md), package.json, binding.gyp, setup.py, sitecustomize.py and usercustomize.py in that directory only. Select wheel files and ADG JSON locks explicitly.
+For your first check, run `adg check` in the directory containing the dependency files. Run `adg ui` to see the same inputs in a browser. The directory scan reads the four Python manifests, eleven [supported lockfile names](coverage.md), package.json, binding.gyp, setup.py, sitecustomize.py and usercustomize.py in that directory only. Select wheel files and ADG JSON locks explicitly.
 
 The strongest decision across reviewed files sets the check exit code in order of BLOCK, UNKNOWN, REVIEW and ALLOW. Empty directories and unsupported or symlinked recognized inputs in a directory produce UNKNOWN unless another input blocks. Malformed npm data and incomplete static inspection return UNKNOWN. Invalid options and many unsupported single inputs exit 2. Check the expected files and scopes in automation. HTML export returns file creation status only.
 
 Both commands accept `--wheelhouse DIR` with one explicit Python manifest, such as `adg check requirements.txt --wheelhouse ./wheels`. Both keep public lookups disabled. For a custom ownership policy, use `adg scan`, `adg plan` or `adg inspect` with an explicitly trusted policy.
+
+Use one trusted npm integrity value for the same input in either view. The value must come from an independently verified source. Computing a digest from an untrusted download alone cannot establish trust.
+
+```sh
+adg check ./archive.tgz --integrity "$TRUSTED_SRI"
+adg ui ./archive.tgz --integrity "$TRUSTED_SRI" --output review.html
+adg check ./package.whl
+```
+
+Without a valid binding the archive stays unopened and the result is UNKNOWN. A mismatched digest blocks. The CLI and report prioritize the strongest decision. JSON preserves the original input order. Use each report’s `next_step` for guidance and its `decision` for automation.
 
 ## Commands
 
 | Command | Coverage |
 |---|---|
 | `adg` or `adg init [PATH]` | Read-only discovery and next steps. No network or project changes. |
-| `adg check [PATH]` | Review every supported input in one directory or select one manifest, pure wheel or ADG lock. Offline, built-in policy. Use `--json` for the per-input reports or `--cache DIR` for local evidence. |
+| `adg check [PATH]` | Review every supported input in one directory or select one manifest, source file, npm tarball, pure wheel or ADG lock. Offline, built-in policy. Use `--json` for the per-input reports or `--cache DIR` for local evidence. |
 | `adg ui [PATH]` | [Open a local browser report](install.md#browser-reports). Use --demo for fictional examples or --output FILE.html to export without opening. |
 | `adg inspect SOURCE` | [Static indicators](pre-push.md#inspect-a-file) for a Python, JavaScript, TypeScript or npm input. Use `--integrity SRI` for one compressed npm tarball. |
 | `adg cache-npm NAME VERSION FILE.tgz --integrity SRI --cache DIR` | [Bind trusted bytes to an exact npm pin](agent-setup.md#supply-an-npm-archive) for later offline checks. Writes the private cache and returns the review exit code. |
-| `adg sync [CLIENTS...]` | Preview project-local Git and agent hooks. Use `--git-only` for Git alone. See [setup and removal](pre-push.md). Requires the MCP build. |
+| `adg sync [CLIENTS...]` | Preview project-local Git and agent hooks. Use `--git-only` for Git alone. Add `--verify` to check selected generated settings and cache directory without writing. See [setup and removal](pre-push.md). Requires the MCP build. |
 | `adg head` | Review supported inputs in committed HEAD. No checkout or network access. |
 | `adg pre-push [--strict]` | Read Git ref updates on stdin. Uses [hook exit codes](pre-push.md#set-up-a-project). |
 | `adg audit [FILE]` | [Advisory inventory](coverage.md) for npm, pnpm, Yarn Classic, Gradle, Maven, RubyGems, Cargo, Go, Composer and NuGet. Omit FILE for a single unambiguous offline input. Public queries always require a filename. |

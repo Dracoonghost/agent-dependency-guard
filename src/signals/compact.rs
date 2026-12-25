@@ -1,18 +1,22 @@
-//! Additional checks for digest-bound JavaScript with dense source lines.
+//! Additional checks for dense npm JavaScript and literal U+FFFD in packages.
 //! Only the review-only NUL path uses a same-length copy for parsing.
+use super::{SourceKind, large};
 use tree_sitter::Node;
 
 pub(super) const CHUNK: usize = 32 * 1024;
+pub(super) const LINES: &str = "Source line count limit.";
 pub(super) const LENGTH: &str = "Source line length limit.";
 pub(super) const REPLACEMENT: &str = "Source contains a replacement character.";
 
 #[derive(Default)]
 pub(super) struct Checks {
     dense: bool,
+    python: bool,
     // Only trusted npm JavaScript can continue the bounded syntax pass after
     // a long region. The coverage gap remains mandatory.
     collect_indicators: bool,
     pub(super) overlong: bool,
+    pub(super) documentation: Option<large::Documentation>,
     nul_source: Option<String>,
     nul_count: usize,
     start: usize,
@@ -20,22 +24,28 @@ pub(super) struct Checks {
 }
 
 impl Checks {
-    pub(super) fn prepare(source: &str, javascript: bool) -> Result<Self, &'static str> {
+    pub(super) fn prepare(source: &str, kind: SourceKind) -> Result<Self, &'static str> {
         let remaining = source.matches('\u{fffd}').count();
-        if remaining > 0 && !javascript {
+        let javascript = kind == SourceKind::NpmJavaScript;
+        let python = kind == SourceKind::WheelPython;
+        if remaining > 0 && !(javascript || python) {
             return Err(REPLACEMENT);
         }
         let collect_indicators = javascript;
         let mut overlong = false;
         let mut dense = false;
+        let mut documentation = None;
         for (i, line) in source.lines().enumerate() {
-            if i >= 30000 {
-                return Err("Source line count limit.");
+            if i == large::MAX_LINES {
+                documentation = Some(large::Documentation::candidate(source, kind)?);
             }
             if line.len() > CHUNK {
-                // Cheap preflight only. A semicolon in a string, comment or
-                // regular expression is not a statement separator.
-                if !javascript || line.split_inclusive(';').any(|part| part.len() > CHUNK) {
+                // Only the full AST can certify actual delimiters.
+                if !javascript
+                    || line
+                        .split_inclusive([';', ','])
+                        .any(|part| part.len() > CHUNK)
+                {
                     if !collect_indicators {
                         return Err(LENGTH);
                     }
@@ -46,8 +56,10 @@ impl Checks {
         }
         Ok(Self {
             dense,
+            python,
             collect_indicators,
             overlong,
+            documentation,
             remaining,
             ..Self::default()
         })
@@ -76,7 +88,18 @@ impl Checks {
     }
 
     pub(super) fn visit(&mut self, n: Node<'_>, text: &str) -> Result<(), &'static str> {
-        if self.dense && n.kind() == ";" && !n.is_missing() {
+        // Object and array entries can be short even on a long generated
+        // line. Exclude comma expressions, arguments and all literal text.
+        if let Some(doc) = &mut self.documentation {
+            doc.visit(n, text)?;
+        }
+        if self.dense
+            && !n.is_missing()
+            && (n.kind() == ";"
+                || n.kind() == ","
+                    && n.parent()
+                        .is_some_and(|p| matches!(p.kind(), "array" | "object")))
+        {
             self.region(text, n.end_byte())?;
         }
         if let Some(original) = &self.nul_source
@@ -95,8 +118,10 @@ impl Checks {
         // characters in disjoint comments and ordinary quoted string fragments.
         if self.remaining > 0
             && (n.kind() == "comment"
-                || n.kind() == "string_fragment"
-                    && n.parent().is_some_and(|p| p.kind() == "string"))
+                || !self.python
+                    && n.kind() == "string_fragment"
+                    && n.parent().is_some_and(|p| p.kind() == "string")
+                || self.python && plain_python_text(n, text))
         {
             let value = text.get(n.byte_range()).ok_or(REPLACEMENT)?;
             self.remaining = self
@@ -109,6 +134,13 @@ impl Checks {
 
     pub(super) fn finish(&mut self, text: &str) -> Result<(), &'static str> {
         self.region(text, text.len())?;
+        if self
+            .documentation
+            .as_ref()
+            .is_some_and(|doc| !doc.complete())
+        {
+            return Err(LINES);
+        }
         if self.nul_count != 0 {
             return Err("NUL outside a quoted string.");
         }
@@ -121,4 +153,22 @@ impl Checks {
     pub(super) fn needs_review(&self) -> bool {
         self.dense || self.remaining > 0
     }
+}
+
+// No prefixed strings (including interpolation and bytes), escapes or
+// concatenated tokens in the span credited for a replacement character.
+fn plain_python_text(n: Node<'_>, text: &str) -> bool {
+    n.kind() == "string_content"
+        && n.child_count() == 0
+        && n.parent().is_some_and(|p| {
+            p.kind() == "string"
+                && p.child_count() == 3
+                && p.child(0).is_some_and(|s| {
+                    s.kind() == "string_start"
+                        && matches!(
+                            text.get(s.byte_range()),
+                            Some("'" | "\"" | "'''" | "\"\"\"")
+                        )
+                })
+        })
 }

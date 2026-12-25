@@ -22,6 +22,7 @@ class BrowserReport(unittest.TestCase):
                                 text=True, capture_output=True, cwd=self.root,
                                 env={"PATH": ""}, timeout=12)
         self.assertEqual(result.returncode, code, result.stderr)
+        self.status = result.stdout
         if code:
             return None
         if os.name == "posix":
@@ -37,6 +38,8 @@ class BrowserReport(unittest.TestCase):
         data = self.ui("--demo")
         self.assertEqual([r["decision"] for r in data["demo"]],["ALLOW","BLOCK","ALLOW"])
         self.assertFalse(data["install_authorized"])
+        self.assertIsNone(data['decision'])
+        self.assertIn('No project was scanned', self.status)
         self.assertEqual(data["reports"],[])
         self.assertIn("demo-helper",str(data["demo"][1]["graph"]))
 
@@ -59,6 +62,9 @@ class BrowserReport(unittest.TestCase):
         evidence(cache,"advisories:Maven:org.test:sample==1",{"vulns":[{"id":"MAL-TEST","modified":"2026-01-01"}]})
         data=self.ui("gradle.lockfile","--cache",cache)
         self.assertEqual(data["reports"][0]["decision"],"BLOCK")
+        self.assertEqual(data["decision"],"BLOCK")
+        self.assertIn("BLOCK", self.status)
+        self.assertIn("adg check", self.status)
 
     def test_no_clobber(self):
         self.out.write_text("keep")
@@ -75,7 +81,10 @@ class BrowserReport(unittest.TestCase):
         self.assertFalse(self.out.exists())
 
     def test_empty_project(self):
-        self.assertEqual(self.ui()["reports"],[])
+        data = self.ui()
+        self.assertEqual(data["reports"],[])
+        self.assertEqual(data["decision"], "UNKNOWN")
+        self.assertIn("UNKNOWN", self.status)
 
 
 if __name__ == "__main__":

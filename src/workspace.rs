@@ -167,11 +167,8 @@ pub fn init(dir: &Path, json_output: bool) -> Result<u8> {
             json!({"schema_version":1,"scope":"discovery","files":items,"commands_from_project_root":commands,"writes":false,"network":false,"install_authorized":false})
         );
     } else {
-        println!("ADG  ·  Offline setup  ·  No files changed");
-        if items.is_empty() {
-            println!("No recognized files here. Try adg init in an individual service directory.")
-        }
-        for i in items {
+        println!("ADG  ·  Offline discovery  ·  No files changed");
+        for i in &items {
             println!(
                 "  {:24} {:24} {}",
                 i["file"].as_str().unwrap(),
@@ -179,17 +176,29 @@ pub fn init(dir: &Path, json_output: bool) -> Result<u8> {
                 i["scope"].as_str().unwrap()
             )
         }
-        println!(
-            "Run adg check for an offline review, adg ui for a browser report, or select one input:"
-        );
-        for c in &commands {
-            println!("  {c}")
+        if commands == ["adg demo"] {
+            println!("No reviewable files here. Discovery checks only this directory.");
+            println!("  adg demo          Try three fictional reviews in the terminal");
+            println!("  adg ui --demo     Explore the same examples in your browser");
+            println!("  adg check PATH    Choose a service directory, lockfile or source file");
+        } else {
+            println!("\nFrom that project directory");
+            println!("  adg check         Review recognized inputs offline");
+            println!("  adg ui            Open a private browser report");
+            println!("\nTo review a single input");
+            for c in &commands {
+                println!("  {c}")
+            }
+            if commands.iter().any(|c| c.starts_with("adg audit")) {
+                println!(
+                    "Lockfile checks need fresh advisory evidence. With a trusted private cache, add --cache DIR. Missing evidence stays UNKNOWN."
+                );
+            }
         }
-        if commands.iter().any(|c| c.starts_with("adg audit")) {
-            println!(
-                "Audit lists versions offline. Missing evidence returns UNKNOWN. Only for public dependencies, append --public to send names and versions to OSV."
-            );
-        }
+        println!("\n  adg doctor        Test the offline scanner");
+        #[cfg(feature = "mcp")]
+        println!("  adg sync --strict Preview agent and pre-push hooks in a trusted Git root");
+        println!("Discovery does not scan dependencies, install packages or enable hooks.");
     }
     Ok(0)
 }

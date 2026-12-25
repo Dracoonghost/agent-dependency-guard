@@ -3,7 +3,8 @@
 set -eu
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-target/debug/adg ui --demo --output "$tmp/demo.html"
+adg=${ADG:-target/debug/adg}
+"$adg" ui --demo --output "$tmp/demo.html"
 google-chrome --headless --disable-gpu --disable-background-networking --no-first-run \
   --user-data-dir="$tmp/profile" --dump-dom "file://$tmp/demo.html" > "$tmp/rendered"
 python3 - "$tmp/rendered" <<'PY'
@@ -38,6 +39,43 @@ missing = expected - report.values
 if missing:
     raise SystemExit(f"Missing rendered demo values: {sorted(missing)}")
 PY
+
+# Keep the aggregate verdict visible when switching files, filtering or viewing the demo.
+mkdir "$tmp/project"
+printf '%s\n' '{}' > "$tmp/project/package.json"
+printf '%s\n' 'invalid' > "$tmp/project/Cargo.lock"
+printf '%s\n' 'example.org/sample v1.0.0 h1:abc' > "$tmp/project/go.sum"
+"$adg" ui "$tmp/project" --output "$tmp/project.html"
+python3 - "$tmp/project.html" <<'PY'
+import sys
+from pathlib import Path
+page = Path(sys.argv[1])
+smoke = """<script>
+(() => {
+  if (el('overall').textContent !== 'UNKNOWN' || el('decision').textContent !== 'UNKNOWN') return;
+  if (el('next').hidden || !el('counts').textContent.includes('2 UNKNOWN')) return;
+  const first = el('filename').textContent;
+  el('searchFinding').value = 'no-such-rule';
+  el('searchFinding').oninput();
+  if (!el('shownFindings').textContent.startsWith('0 of 1')) return;
+  el('next').click();
+  if (el('filename').textContent === first || el('searchFinding').value) return;
+  el('source').selectedIndex = 2;
+  el('source').onchange();
+  if (el('decision').textContent !== 'ALLOW' || el('overall').textContent !== 'UNKNOWN') return;
+  if (!el('hint').textContent.includes('Only the manifest')) return;
+  el('demo').click();
+  if (!el('overall').hidden || el('decision').textContent !== 'BLOCK') return;
+  el('project').click();
+  if (el('overall').hidden || el('filename').textContent !== first) return;
+  document.body.setAttribute('data-test-result', 'passed');
+})();
+</script>"""
+page.write_text(page.read_text().replace("</body>", smoke + "</body>"))
+PY
+google-chrome --headless --disable-gpu --disable-background-networking --no-first-run \
+  --user-data-dir="$tmp/profile" --dump-dom "file://$tmp/project.html" > "$tmp/mixed"
+grep -q '<body data-test-result="passed">' "$tmp/mixed"
 
 # Feed two in-memory File objects through the standalone local reviewer.
 python3 - "$tmp/review.html" <<'PY'

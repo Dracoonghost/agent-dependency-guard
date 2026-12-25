@@ -3,8 +3,58 @@
 use std::collections::BTreeMap;
 use tree_sitter::Node;
 
+fn declaration(path: &str) -> bool {
+    [".d.ts", ".d.cts", ".d.mts"]
+        .iter()
+        .any(|suffix| path.ends_with(suffix))
+}
+
+// A | B | C is represented as ((A | B) | C). Only the contiguous
+// left spine with the same start offset represents a flat list. A group,
+// generic, right branch or other expression always costs a nesting level.
+// Visit and charge every node, with a separate hard cap on physical depth.
+pub(super) struct Nesting {
+    typescript: bool,
+    ancestors: Vec<(Option<usize>, usize)>,
+    pub(super) review: bool,
+}
+
+impl Nesting {
+    pub(super) fn new(path: &str) -> Self {
+        Self {
+            typescript: matches!(path.rsplit_once('.'), Some((_, "ts" | "mts" | "cts"))),
+            ancestors: Vec::new(),
+            review: false,
+        }
+    }
+
+    pub(super) fn check(&mut self, node: Node<'_>, depth: usize) -> Result<(), &'static str> {
+        const LIMIT: &str = "Syntax tree depth limit.";
+        if !self.typescript {
+            return if depth > 128 { Err(LIMIT) } else { Ok(()) };
+        }
+        if depth > 512 {
+            return Err(LIMIT);
+        }
+        self.ancestors.truncate(depth);
+        let union = (node.kind() == "union_type").then(|| node.start_byte());
+        let nesting = self.ancestors.last().map_or(0, |&(parent, level)| {
+            level + usize::from(union.is_none() || union != parent)
+        });
+        if nesting > 128 {
+            return Err(LIMIT);
+        }
+        self.ancestors.push((union, nesting));
+        self.review |= depth > 128;
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Form {
+    GlobalBlock,
+    AbstractProperty,
+    MappedOptional,
     TypeModule,
     TypeExport,
     AnonymousSignature,
@@ -34,6 +84,7 @@ fn type_module(mut node: Node<'_>) -> bool {
 
 #[derive(Default)]
 pub(super) struct Checks {
+    pub(super) review: bool,
     edits: BTreeMap<usize, Form>,
     comments: Vec<std::ops::Range<usize>>,
 }
@@ -56,6 +107,44 @@ impl Checks {
             return;
         };
         let verified = match form {
+            Form::GlobalBlock => {
+                // Only directly inside declare module "…" { ... }. Nested
+                // executable blocks cannot opt in by containing the same text.
+                node.kind() == "module"
+                    && node
+                        .child_by_field_name("body")
+                        .is_some_and(|b| b.start_byte() == at + 8)
+                    && node
+                        .parent()
+                        .filter(|p| p.kind() == "statement_block")
+                        .and_then(|p| p.parent())
+                        .is_some_and(|module| {
+                            module.kind() == "module"
+                                && module
+                                    .child_by_field_name("name")
+                                    .is_some_and(|n| n.kind() == "string")
+                                && module
+                                    .parent()
+                                    .is_some_and(|p| p.kind() == "ambient_declaration")
+                        })
+            }
+            Form::AbstractProperty => {
+                node.kind() == "property_signature"
+                    && node.child_by_field_name("name").is_some_and(|n| {
+                        n.kind() == "property_identifier" && n.byte_range() == (at..at + 8)
+                    })
+                    && node
+                        .parent()
+                        .is_some_and(|p| matches!(p.kind(), "interface_body" | "object_type"))
+            }
+            Form::MappedOptional => {
+                node.kind() == "opting_type_annotation"
+                    && node.parent().is_some_and(|p| {
+                        p.kind() == "index_signature"
+                            && p.named_child(0)
+                                .is_some_and(|n| n.kind() == "mapped_type_clause")
+                    })
+            }
             Form::TypeModule => {
                 node.kind() == "identifier" && node.end_byte() == at + 1 && type_module(node)
             }
@@ -109,14 +198,55 @@ fn quoted_module(s: &str) -> Option<usize> {
 }
 
 pub(super) fn retry(path: &str, source: &str, original: &Checks) -> Option<(String, Checks)> {
-    if ![".d.ts", ".d.cts", ".d.mts"]
-        .iter()
-        .any(|suffix| path.ends_with(suffix))
-    {
+    if !declaration(path) {
         return None;
     }
     let mut out = source.as_bytes().to_vec();
     let mut checks = Checks::default();
+    // Normalize only grammatical roles the pinned parser cannot read.
+    // Each change is length preserving and requires a matching AST node.
+    for (needle, form) in [
+        (" global {", Form::GlobalBlock),
+        ("abstract:", Form::AbstractProperty),
+        ("abstract?:", Form::AbstractProperty),
+        ("]? :", Form::MappedOptional),
+    ] {
+        for (at, _) in source.match_indices(needle) {
+            if original.comment_at(at).is_some() {
+                continue;
+            }
+            let offset = match form {
+                Form::GlobalBlock => {
+                    let prefix = &source.as_bytes()[at.saturating_sub(128)..at];
+                    let line = prefix.rsplit(|&b| b == b'\n').next()?;
+                    if line.is_empty()
+                        || line.len() >= 128
+                        || !line.iter().all(|b| matches!(b, b' ' | b'\t'))
+                    {
+                        continue;
+                    }
+                    out[at..at + 8].copy_from_slice(b"module G");
+                    at
+                }
+                Form::AbstractProperty => {
+                    if at == 0 || !b" \t\n{,;".contains(&out[at - 1]) {
+                        continue;
+                    }
+                    out[at] = b'A';
+                    at
+                }
+                Form::MappedOptional => {
+                    out[at + 2..at + 4].copy_from_slice(b": ");
+                    at + 1
+                }
+                _ => unreachable!(),
+            };
+            if checks.edits.len() >= 512 || checks.edits.insert(offset, form).is_some() {
+                return None;
+            }
+            checks.review = true;
+        }
+    }
     for (at, _) in source.match_indices("import(") {
         if at > 0 && !b" \t\n:=<,([{>|&?".contains(&out[at - 1]) {
             continue;

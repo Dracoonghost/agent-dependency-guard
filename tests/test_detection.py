@@ -468,6 +468,321 @@ class Detection(unittest.TestCase):
         self.assertFalse(result["install_authorized"] or result["network"])
         return result["reports"][0]["findings"]
 
+    def test_large_source_keeps_one_scope_and_original_locations(self):
+        pad = (b"// " + b"x" * 1020 + b"\n") * 513
+        for name in ("large.js", "large.mjs", "large.cjs", "large.ts", "large.mts", "large.cts"):
+            with self.subTest(name=name):
+                body = (
+                    b"import { spawn as start } from 'node:child_process';\n"
+                    b"fetch(example);\n" + pad + b"start(value);\nprocess.dlopen(example);"
+                )
+                findings = self.member_report(name, body, 10)
+                by_rule = {f["rule"]: f for f in findings}
+                self.assertEqual(
+                    set(by_rule),
+                    {"npm.large-source", "source.network-and-process", "source.native-loader"},
+                )
+                self.assertEqual(by_rule["source.native-loader"]["subject"], "package/" + name + ":517")
+        start = b"const x=process.env; const data=JSON.stringify({v:x});\n"
+        end = b"const r=https.request(opts); r.end(data);"
+        self.assertIn(
+            "source.environment-transfer",
+            self.member_scan("example.js", start + pad + end, 10),
+        )
+        self.assertEqual(
+            self.member_scan("example.js", start + pad + end.replace(b"(data)", b"(other)"), 10),
+            {"npm.large-source"},
+        )
+
+    def test_large_source_boundaries_and_decoys(self):
+        block = b"// " + b"x" * 1020 + b"\n"
+        limit = block * 512
+        self.assertEqual(self.member_scan("ok.js", limit, 0), set())
+        for body in (limit + b"\n", limit * 4):
+            self.assertEqual(self.member_scan("ok.js", body, 10), {"npm.large-source"})
+        self.assertEqual(
+            self.member_scan("big.js", limit * 4 + b"\n", 12), {"source.incomplete"}
+        )
+        # Place a multibyte character across an input read, then a call
+        # across the 512 KiB boundary. A chunk-local search would miss it.
+        utf8 = b"// " + b"x" * 1020 + "€\n".encode()
+        body = block * 31 + utf8 + block * 479 + b" " * 1014 + b"process.dlopen(example);"
+        self.assertIn("source.native-loader", self.member_scan("large.js", body, 10))
+        for tail in (b"// process.dlopen(example)", b"const s='process.dlopen(example)';"):
+            self.assertEqual(
+                self.member_scan("large.js", limit + tail, 10), {"npm.large-source"}
+            )
+        # The oversized path is restricted to integrity-bound JS and TS.
+        self.scan("standalone.js", limit + b"fetch(example);", 12)
+        self.member_scan("other.py", limit + b"\n", 12)
+        raw = self.archive([("package/package.json", b"{}"), ("package/main.js", body)])
+        self.assertEqual(
+            self.scan("bad.tgz", raw, 11, "--integrity", integrity(b"other")),
+            {"npm.integrity-mismatch"},
+        )
+        self.assertEqual(
+            self.scan("untrusted.tgz", raw, 12), {"npm.no-trusted-tarball-binding"}
+        )
+
+    def test_large_source_preserves_original_yara_and_all_gaps(self):
+        pad = (b"// " + b"z" * 1020 + b"\n") * 512
+        # Match on the original bytes across a boundary, even when source
+        # inspection stops for another reason. Never emit the private text.
+        head = b"// .npmrc .pypirc PRIVATE\n"
+        tail = b"// webhook.site/example\n"
+        for bad in [
+            b"function broken(",
+            b"\x00",
+            b"\xff",
+            b"\n" * 30001,
+            b"const s='" + b"," * 33000 + b"';",
+            b"const a=" + b"(" * 140 + b"x" + b")" * 140,
+            b"x();" * 26000,
+        ]:
+            rules = self.member_scan("large.js", head + pad + bad + b"\n" + tail, 12)
+            self.assertIn("yara.credential-bundle", rules)
+            self.assertNotIn("npm.large-source", rules)
+        # Both halves alone are below the node cap. The dense region spans
+        # the aligned boundary, so it must still be rejected.
+        self.member_scan("large.js", pad[:-52000] + b"x();" * 26000, 12)
+        self.member_scan("large.js", pad + b"const x=" + b"1;" * 120000, 12)
+
+    def test_large_documentation_preserves_scope_and_original_lines(self):
+        docs = b"/**\r\n" + b" * documented entry\r\n" * 30000 + b" */\r\n"
+        data = (
+            b"import { spawn as start } from 'node:child_process';\r\nfetch(example);\r\n"
+            + docs + b"start(value);\r\nprocess.dlopen(example);"
+        )
+        hits = {f["rule"]: f for f in self.member_report("doc.mjs", data, 10)}
+        self.assertEqual(set(hits), {"npm.large-source", "source.network-and-process", "source.native-loader"})
+        self.assertIn("documentation", hits["npm.large-source"]["evidence"])
+        self.assertEqual(hits["source.native-loader"]["subject"], "package/doc.mjs:30006")
+        self.assertEqual(
+            self.member_scan("doc.d.ts", docs + b"declare const name: string;", 10),
+            {"npm.large-source"},
+        )
+        self.assertEqual(self.scan("standalone.js", data, 12), {"source.incomplete"})
+        self.assertEqual(
+            self.member_scan("small.js", b"/**\n" + b" * x\n" * 30000 + b" */\n", 12),
+            {"source.line-limit"},
+        )
+
+    def test_line_count_keeps_gap_and_recovers_original_byte_offsets(self):
+        head = b"\xef\xbb\xbf// .npmrc .pypirc PRIVATE\r\n"
+        body = head + b"// regular comment\r\n" * 30000 + (
+            b"// webhook.site/example\r\n"
+            b"const note = 'new Worker(example)'; /* eval(value) */\r\n"
+            b"require('node:child_process'); process.dlopen(value);\r\n"
+            b"WebAssembly.instantiate(bytes);"
+        )
+        findings = self.member_report("lines.cjs", body)
+        hits = {f["rule"]: f for f in findings}
+        self.assertEqual(set(hits), {
+            "source.line-limit", "yara.credential-bundle", "npm.partial-process",
+            "npm.partial-native", "npm.partial-wasm",
+        })
+        self.assertEqual(hits["source.line-limit"]["evidence"], "Source line count limit.")
+        for group, spelling in [
+            ("process", b"require"), ("native", b"process.dlopen"), ("wasm", b"WebAssembly")
+        ]:
+            hit = hits["npm.partial-" + group]
+            self.assertEqual(hit["decision"], "REVIEW")
+            self.assertEqual(hit["subject"], f"package/lines.cjs [byte {body.index(spelling)}]")
+
+    def test_line_count_documentation_cannot_hide_other_limits(self):
+        docs = b"/**\n" + b" * documented entry\n" * 30000 + b" */\n"
+        for tail in [
+            b"function unclosed(",
+            b"\x00",
+            b"\xff",
+            b"(" * 140 + b"x" + b")" * 140,
+            b"x();" * 26000,
+            b"x();" * 145000,
+            b"\n" * 30000,
+            b"'" + b"x" * 33000 + b"';",
+        ]:
+            with self.subTest(length=len(tail)):
+                self.assertNotIn("npm.large-source", self.member_scan("large.js", docs + tail, 12))
+        # A JSDoc lookalike in a template only passes the cheap initial filter.
+        fake = b"const value = \x60\n" + docs + b"\x60;\nnew Worker(url);"
+        self.assertEqual(
+            self.member_scan("fake.js", fake, 12), {"source.line-limit", "npm.partial-worker"}
+        )
+
+    def test_density_stop_preserves_primary_calls_and_reports_late_locations(self):
+        head = (
+            b"\xef\xbb\xbf// .npmrc .pypirc PRIVATE\r\n"
+            b"process.dlopen(first); WebAssembly.instantiate(bytes);\r\n"
+            b"new Function(atob(value));"
+        )
+        dense = b"x();" * 26000
+        pad = (b"// " + b"x" * 1020 + b"\r\n") * 430
+        body = head + dense + b"\r\n" + pad + (
+            b"process.dlopen(last); require('node:child_process'); new Worker(url);"
+            b"\n// webhook.site/example"
+        )
+        findings = self.member_report("dense.mjs", body)
+        hits = {f["rule"]: f for f in findings}
+        self.assertEqual(len(hits), len(findings))
+        self.assertEqual(set(hits), {
+            "source.syntax-or-limit", "source.native-loader", "source.wasm-instantiation",
+            "source.decode-and-execute", "yara.credential-bundle",
+            "npm.partial-native", "npm.partial-process", "npm.partial-worker",
+        })
+        self.assertEqual(hits["source.syntax-or-limit"]["evidence"], "Syntax tree node limit in a 512 KiB region.")
+        self.assertEqual(hits["source.native-loader"]["subject"], "package/dense.mjs:2")
+        for kind, token in [("native", b"process.dlopen"), ("process", b"require"), ("worker", b"Worker")]:
+            hit = hits["npm.partial-" + kind]
+            self.assertEqual(hit["decision"], "REVIEW")
+            self.assertEqual(hit["subject"], f"package/dense.mjs [byte {body.rindex(token)}]")
+
+    def test_density_stop_excludes_literals_and_complete_scans_keep_ast_only(self):
+        pad = (b"// " + b"z" * 1020 + b"\n") * 515
+        decoys = (
+            b"const s = 'process.dlopen(x)'; /* require('child_process'); */"
+            b"const r = /new Worker(x)/; class Example { eval(x) {} }"
+        )
+        body = b"x();" * 26000 + b"\n" + pad + decoys
+        self.assertEqual(self.member_scan("dense.cjs", body, 12), {"source.syntax-or-limit"})
+        self.assertEqual(
+            self.member_scan("ok.js", pad + decoys + b"process.dlopen(value);", 10),
+            {"npm.large-source", "source.native-loader"},
+        )
+        self.assertEqual(self.scan("plain.js", body, 12), {"source.incomplete"})
+
+    def test_density_stop_denies_hook_even_with_fresh_advisory_evidence(self):
+        pad = (b"// " + b"x" * 1020 + b"\n") * 430
+        self.check_incomplete_hook(b"x();" * 26000 + b"\n" + pad + b"new Worker(url);")
+
+    def test_work_stop_collects_partial_evidence_without_completing_source(self):
+        # The tail is beyond the parser work stop. Offsets must refer to
+        # the original bytes, including BOM and CRLF, even in minified JS.
+        body = (
+            b"\xef\xbb\xbf// .npmrc .pypirc PRIVATE\r\n" + b"x();" * 145000
+            + b"\r\nrequire('node:child_process'); new Worker(url);"
+            + b"WebAssembly.instantiate(bytes); new Function(value);"
+            + b"process.dlopen(example);process.dlopen(second);\n// webhook.site/example"
+        )
+        findings = self.member_report("bundle.mjs", body)
+        by_rule = {f["rule"]: f for f in findings}
+        self.assertEqual(len(by_rule), len(findings))
+        self.assertIn("yara.credential-bundle", by_rule)
+        self.assertNotIn("npm.large-source", by_rule)
+        gap = by_rule["source.syntax-or-limit"]
+        self.assertEqual(gap["decision"], "UNKNOWN")
+        self.assertEqual(gap["evidence"], "Large source parser work limit.")
+        for category, spelling in [
+            ("process", b"require"), ("worker", b"Worker"), ("wasm", b"WebAssembly"),
+            ("dynamic", b"Function"), ("native", b"process.dlopen"),
+        ]:
+            hit = by_rule["npm.partial-" + category]
+            self.assertEqual(hit["decision"], "REVIEW")
+            self.assertEqual(hit["subject"], f"package/bundle.mjs [byte {body.index(spelling)}]")
+            self.assertIn("partial lexical", hit["evidence"])
+
+    def test_work_stop_does_not_promote_text_or_methods_to_calls(self):
+        data = b"x();" * 145000 + (
+            b"class C { run() {} eval(x) {return x} }\n"
+            b"const note = 'new Worker(value)'; // process.dlopen(value)\n"
+            b"/* require('child_process') */ const r = /WebAssembly.instantiate(x)/;"
+        )
+        findings = self.member_report("bundle.js", data)
+        self.assertEqual([f["evidence"] for f in findings], ["Large source parser work limit."])
+
+    def test_work_stop_denies_hook_even_with_fresh_advisory_evidence(self):
+        self.check_incomplete_hook(b"x();" * 145000 + b"new Worker(url);")
+
+    def test_line_count_denies_hook_even_with_fresh_advisory_evidence(self):
+        fake = b"const s = \x60\n" + b"/** documented entry */\n" * 30001 + b"\x60;\nnew Worker(url);"
+        self.check_incomplete_hook(fake)
+
+    def check_incomplete_hook(self, data):
+        raw = self.archive([
+            ("package/package.json", b'{"name":"demo","version":"1.0.0"}'),
+            ("package/bundle.cjs", data),
+        ])
+        path = self.root / "demo.tgz"
+        path.write_bytes(raw)
+        common = ("--offline", "--json", "--cache", self.cache)
+        self.cli(12, *common, "cache-npm", "demo", "1.0.0", path, "--integrity", integrity(raw))
+        evidence(self.cache, "advisories:npm:demo==1.0.0", {})
+        out = self.cli(12, *common, "request", "demo", "1.0.0", "--ecosystem", "npm")
+        self.assertEqual(out["assessment"]["advisories"], "FRESH")
+        self.assertEqual(out["assessment"]["local"], "UNKNOWN")
+        self.assertTrue(out["assessment"]["local_incomplete"] and out["assessment"]["local_review"])
+        self.assertFalse(out["install_authorized"] or out.get("network", False))
+        event = {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "npm install demo@1.0.0"},
+        }
+        response = self.cli(0, "--offline", "hook", "codex", "--cache", self.cache, raw=json.dumps(event))
+        self.assertEqual(response["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_large_source_request_and_hook_keep_review_without_authorization(self):
+        pad = (b"// " + b"x" * 1020 + b"\n") * 512
+        raw = self.archive(
+            [
+                ("package/package.json", b'{"name":"demo","version":"1.0.0"}'),
+                ("package/main.js", pad + b"process.dlopen(example);"),
+            ]
+        )
+        path = self.root / "demo.tgz"
+        path.write_bytes(raw)
+        common = ("--offline", "--json", "--cache", self.cache)
+        self.cli(
+            12, *common, "cache-npm", "demo", "1.0.0", path, "--integrity", integrity(raw)
+        )
+        event = {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "npm install demo@1.0.0"},
+        }
+        for code in (12, 10):
+            if code == 10:
+                evidence(self.cache, "advisories:npm:demo==1.0.0", {})
+            out = self.cli(code, *common, "request", "demo", "1.0.0", "--ecosystem", "npm")
+            self.assertFalse(out["install_authorized"] or out.get("network", False))
+            self.assertEqual(out["artifact_sha256"], hashlib.sha256(raw).hexdigest())
+            self.assertEqual(out["assessment"]["local"], "REVIEW")
+            result = self.cli(
+                0, "--offline", "hook", "codex", "--cache", self.cache, raw=json.dumps(event)
+            )
+            hook = result["hookSpecificOutput"]
+            self.assertEqual(hook["permissionDecision"], "deny")
+            self.assertIn("source.native-loader", hook["permissionDecisionReason"])
+
+    def test_large_source_embedded_wasm_never_approves_binary(self):
+        pad = (b"// " + b"z" * 1020 + b"\n") * 512
+        wasm = b"\0asm\x01\0\0\0"
+        token = base64.b64encode(wasm)
+        for prefix in (b"", b"data:application/wasm;base64,", b"data:application/octet-stream;base64,"):
+            text = b'const payload="' + prefix + token + b'";'
+            findings = self.member_report("bundle.js", pad + text)
+            self.assertEqual(
+                {f["rule"] for f in findings},
+                {"npm.large-source", "npm.wasm-payload", "package.uninspected-members"},
+            )
+            hit = next(f for f in findings if f["rule"] == "npm.wasm-payload")
+            self.assertIn(hashlib.sha256(wasm).hexdigest(), hit["evidence"])
+            self.assertIn("base64 at byte", hit["subject"])
+            self.assertNotIn(token.decode(), str(findings))
+        body = b'const payload="' + base64.b64encode(wasm + bytes(550000)) + b'";'
+        rules = self.member_scan("large.mjs", body, 12)
+        self.assertTrue({"npm.wasm-payload", "package.uninspected-members", "source.incomplete"} <= rules)
+        self.assertIn(
+            "npm.embedded-wasm-limit",
+            self.member_scan("many.js", pad + (b"'" + token + b"';") * 5, 12),
+        )
+        self.assertIn(
+            "npm.embedded-wasm-incomplete",
+            self.member_scan("bad.js", pad + b"'" + token + b"!';", 12),
+        )
+        self.assertEqual(
+            self.member_scan("ordinary.js", pad + b"const x='QUJDREVGRw==';", 10),
+            {"npm.large-source"},
+        )
+
     def test_wasm_host_calls_are_distinct_from_strings_and_compilation(self):
         for statement in (
             b"WebAssembly.instantiate(mod, host)",
@@ -1040,6 +1355,18 @@ class Detection(unittest.TestCase):
             (".gitattributes", b"* filter=demo", 12),
             (".gitattributes", b"[attr]custom text", 12),
             (".editorconfig", b"root=true\ncommand=demo", 12),
+            (".editorconfig", b"[*]\nindent = off", 10),
+            (".editorconfig", b"[*]\nindent = off;run", 12),
+            (".editorconfig", b"[*]\nindent = off\nrun=true", 12),
+            (".nycrc", b'{"instrumentation":"true"}', 12),
+            (".nycrc", b'{"instrumentation":false}', 10),
+            (".eslintrc", b'{"root":true, // comment\n}', 10),
+            (".eslintrc", b'{"root":true, // comment\n"root":false}', 12),
+            (".eslintrc", b'{"root":true, // comment\n"run":true}', 12),
+            (".eslintrc", b'{"root":true, // comment\r"run":true}', 12),
+            (".eslintrc", b'{"root":true, // comment\xe2\x80\xa8"run":true}', 12),
+            (".eslintrc", b'{"extends":"a, // b", "run":true}', 12),
+            (".babelrc", b'{"plugins":[], // comment\n}', 12),
             (".npmignore", b"#!placeholder\n", 12),
             (".npmignore", b"test\x00", 12),
             (".npmignore", b"../demo", 12),
@@ -1191,6 +1518,141 @@ class Detection(unittest.TestCase):
         self.assertNotIn(
             "source.native-loader", str(self.cli(12, "--json", "inspect", changed))
         )
+
+    def test_complete_sources_in_bounded_prefix_retain_indicators(self):
+        root = ("package/package.json", b'{"scripts":{"prepare":"echo placeholder"}}')
+        huge = bytes(17 * 1024 * 1024)
+        raw = self.archive(
+            [
+                root,
+                ("package/first.js", b"process.dlopen(example)"),
+                ("package/partial.js", b"fetch(example);spawn(example);" + huge),
+                ("package/after.js", b"WebAssembly.instantiate(example)"),
+            ]
+        )
+        self.assertEqual(
+            self.scan("partial.tgz", raw, 12, "--integrity", integrity(raw)),
+            {"npm.lifecycle", "source.native-loader", "package.unsupported-or-limit"},
+        )
+        self.assertEqual(
+            self.scan("partial.tgz", raw, 11, "--integrity", integrity(b"other")),
+            {"npm.integrity-mismatch"},
+        )
+        findings = self.member_report("large", huge)
+        self.assertTrue(any("16 MiB expansion limit" in f["evidence"] for f in findings))
+        findings = self.member_report("link", None)
+        self.assertTrue(any("entry type" in f["evidence"] for f in findings))
+
+    def test_compact_js_only_splits_at_real_collection_delimiters(self):
+        for data in [
+            b"[" + b"'placeholder'," * 3000 + b"process.dlopen(example)]",
+            b"{" + b"item: 'test'," * 3000 + b"last: process.dlopen(example)}",
+        ]:
+            rules = self.member_scan("dense.js", b"const items=" + data, 10)
+            self.assertEqual(rules, {"npm.compact-source", "source.native-loader"})
+        commas = b"," * 33000
+        for data in [
+            b"const x=['" + commas + b"']",
+            b"const x=[/*" + commas + b"*/]",
+            b"const x=[/" + commas + b"/]",
+            b"const x=[" + b"item," * 7000 + b"(",
+            b"fn(" + b"item," * 7000 + b"item)",
+        ]:
+            self.assertNotIn("npm.compact-source", self.member_scan("dense.js", data, 12))
+
+    def test_versioned_type_root_binds_name_version_and_members(self):
+        prefix = "demo v1.2/"
+        doc = b'{"name":"@types/demo","version":"1.2.34"}'
+        root = (prefix + "package.json", doc)
+        decl = (prefix + "a.d.ts", b"process.dlopen(example);")
+        raw = self.archive([decl, root])
+        self.assertEqual(
+            self.scan("types.tgz", raw, 10, "--integrity", integrity(raw)),
+            {"source.native-loader", "npm.versioned-type-root"},
+        )
+        for items in [
+            [decl, (root[0], doc.replace(b"demo", b"other"))],
+            [decl, (root[0], doc.replace(b"1.2.", b"1.20."))],
+            [decl, (root[0], doc.replace(b"34", b"34-beta"))],
+            [decl, ("demo v1.3/package.json", doc)],
+            [("demo v01.2/package.json", doc)],
+            [("demo v1/package.json", doc)],
+            [decl, root, (prefix + "other.js", b"")],
+            [root, (prefix + "link.d.ts", None)],
+            [root, (prefix + "../other.d.ts", b"")],
+            [decl, root, (prefix + "A.d.ts", b"")],
+        ]:
+            raw = self.archive(items)
+            self.scan("types.tgz", raw, 12, "--integrity", integrity(raw))
+        raw = self.archive([decl, root], executable=True)
+        self.scan("types.tgz", raw, 12, "--integrity", integrity(raw))
+
+    def test_flat_type_unions_still_charge_nodes_and_nesting(self):
+        flat = "type T=" + "|".join(["'a'"] * 200) + ";"
+        for name in ["example.d.ts", "example.d.cts", "example.d.mts", "example.ts"]:
+            rules = self.scan(name, flat + "\nprocess.dlopen(example);", 10)
+            self.assertEqual(rules, {"source.declaration-review", "source.native-loader"})
+        for text in [
+            flat + "\ntype Broken = ;",
+            "type T=" + "A|" * 600 + "B;",
+            "type T=" + "A|" * 200 + "(" * 140 + "B" + ")" * 140 + ";",
+            "type T=" + "Box<" * 140 + "B" + ">" * 140 + ";",
+            "const x=" + "a|" * 200 + "b;",
+            flat + "\n" + "f();\n" * 21000,
+        ]:
+            self.assertIn("source.syntax-or-limit", self.scan("example.d.ts", text, 12))
+
+    def test_additional_declaration_roles_require_complete_tree(self):
+        forms = [
+            'declare module "demo" {\n    global { interface T {} }\n}',
+            "interface T { abstract?: boolean; }",
+            "type T = { abstract: string };",
+            "type T<P> = { [K in keyof P]? : P[K] };",
+        ]
+        for form in forms:
+            rules = self.scan("fixture.d.ts", form + "\nprocess.dlopen(example);", 10)
+            self.assertEqual(rules, {"source.declaration-review", "source.native-loader"})
+            self.scan("fixture.d.ts", form + "\ntype Broken = ;", 12)
+        for text in [
+            "    global { interface T {} }",
+            'function f(){\n    global { interface T {} }\n}',
+            'const x = " abstract: ";',
+            'const x = { abstract: run() };',
+            'const x = "]? :";',
+        ]:
+            self.scan("fixture.d.ts", forms[1] + "\n" + text, 12)
+        self.scan("fixture.ts", forms[1], 12)
+        self.scan("fixture.d.ts", (forms[1] + "\n") * 513, 12)
+
+    def test_wheel_python_literal_replacement_remains_review_only(self):
+        for i, text in enumerate(["x = '�'", '"""Text �"""', "# �"]):
+            wheel = make(
+                self.root,
+                f"plain{i}",
+                [],
+                contents={"demo.py": (text + "\nctypes.CDLL(example)").encode()},
+            )
+            result = self.cli(12, "--offline", "--json", "inspect", wheel)
+            self.assertEqual(result["assessment"]["local"], "REVIEW")
+            self.assertFalse(result["install_authorized"])
+            self.assertEqual(
+                {f["rule"] for f in result["findings"]},
+                {"advisory.missing", "source.literal-replacement", "source.native-loader"},
+            )
+        for i, raw in enumerate([
+            b"x = '\xff'",
+            b"x = '\0'",
+            "x = �".encode(),
+            "x = '�'; y = �".encode(),
+            "x = f'�{expr}'".encode(),
+            "x = b'�'".encode(),
+            "# coding: latin1\nx = '�'".encode(),
+            "# �\nx = (".encode(),
+        ]):
+            wheel = make(self.root, f"invalid{i}", [], contents={"demo.py": raw})
+            result = self.cli(12, "--offline", "--json", "inspect", wheel)
+            self.assertEqual(result["assessment"]["local"], "UNKNOWN")
+        self.scan("standalone.py", "x = '�'", 12)
 
     def test_partial_archives_keep_evidence_and_unknown(self):
         root = ("package/package.json", b'{"scripts":{"prepare":"echo placeholder"}}')

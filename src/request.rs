@@ -197,24 +197,11 @@ pub fn review(
         .filter(|s| !policy.deny.contains(*s))
         .take(5)
         .collect::<Vec<_>>();
-    let next = match r.decision {
-        Decision::Block => {
-            "Stop. Resolve the finding. Independently check any suggested owner before proposing a replacement."
-        }
-        Decision::Unknown => {
-            "Collect missing evidence or review a complete lock. Never assume missing evidence is safe."
-        }
-        Decision::Review => {
-            "Ask the developer to investigate the reported finding before proceeding."
-        }
-        Decision::Allow => {
-            "Only the stated scope passed. Installation requires separate permissions."
-        }
-    };
-    let value = json!({"schema_version":1,"snapshot":false,"scope":r.scope,"assessment":r.assessment,
+    let mut value = json!({"schema_version":1,"snapshot":false,"scope":r.scope,"assessment":r.assessment,
         "ecosystem":eco,"name":name,"version":version,"decision":r.decision,"evaluated_at":r.evaluated_at,
         "policy_sha256":r.policy_sha256,"artifact_sha256":artifact,"checks":r.checks,"findings":r.findings,
-        "owners_to_verify":suggestions,"next_step":next,"install_authorized":false});
+        "owners_to_verify":suggestions,"install_authorized":false});
+    value["next_step"] = crate::check::next_step(&value).into();
     Ok((r.decision, value))
 }
 

@@ -4,6 +4,7 @@ mod compact;
 mod declarations;
 mod flow;
 mod guards;
+mod large;
 pub mod library;
 mod signatures;
 use crate::{Decision, Finding};
@@ -16,6 +17,9 @@ use std::{
 use tree_sitter::{Node, ParseOptions, Parser};
 
 const LIMIT: usize = 512 * 1024;
+const PARSE_TIMEOUT: &str = "Source parsing time limit.";
+const INTERRUPTED: &str = "Source parsing interrupted.";
+const FILE_TIME: Duration = Duration::from_millis(500);
 
 #[derive(Default, Debug)]
 pub struct Scan {
@@ -23,6 +27,7 @@ pub struct Scan {
     pub signatures: crate::assessment::Signatures,
     count: usize,
     bytes: usize,
+    large_time: Duration,
 }
 
 pub fn source(path: &str) -> bool {
@@ -32,6 +37,14 @@ pub fn source(path: &str) -> bool {
             "py" | "pyw" | "pth" | "js" | "mjs" | "cjs" | "ts" | "mts" | "cts" | "tsx" | "jsx"
         )
     })
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum SourceKind {
+    Ordinary,
+    NpmJavaScript,
+    NpmTypeScript,
+    WheelPython,
 }
 
 impl Scan {
@@ -56,10 +69,20 @@ impl Scan {
         }
         // A long run of repeated gaps or reviews must not hide a new rule.
         // Preserve the first location for each rule and the truncation marker.
-        if !self.findings.iter().any(|f| f.rule == rule) {
-            let mut seen = std::collections::BTreeSet::new();
-            if let Some(slot) = self.findings.iter_mut().find(|f| !seen.insert(f.rule)) {
+        // Supplemental lexical evidence must never displace a primary
+        // finding, including one from a later member of the archive.
+        if !rule.starts_with("npm.partial-") {
+            if let Some(slot) = self
+                .findings
+                .iter_mut()
+                .find(|f| f.rule.starts_with("npm.partial-"))
+            {
                 *slot = finding();
+            } else if !self.findings.iter().any(|f| f.rule == rule) {
+                let mut seen = std::collections::BTreeSet::new();
+                if let Some(slot) = self.findings.iter_mut().find(|f| !seen.insert(f.rule)) {
+                    *slot = finding();
+                }
             }
         }
         if self.findings.len() == 100 {
@@ -88,46 +111,75 @@ impl Scan {
     }
 
     pub fn inspect(&mut self, path: &str, bytes: &[u8]) {
-        self.inspect_source(path, bytes, false)
+        self.inspect_source(path, bytes, SourceKind::Ordinary)
+    }
+
+    pub(crate) fn inspect_wheel(&mut self, path: &str, bytes: &[u8]) {
+        let kind = match path.rsplit_once('.') {
+            Some((_, "py" | "pyw")) => SourceKind::WheelPython,
+            _ => SourceKind::Ordinary,
+        };
+        self.inspect_source(path, bytes, kind)
     }
 
     pub fn inspect_npm(&mut self, path: &str, bytes: &[u8]) {
-        let javascript = matches!(
-            path.rsplit_once('.').map(|(_, ext)| ext),
-            Some("js" | "mjs" | "cjs")
-        );
-        self.inspect_source(path, bytes, javascript)
+        let kind = match path.rsplit_once('.') {
+            Some((_, "js" | "mjs" | "cjs")) => SourceKind::NpmJavaScript,
+            Some((_, "ts" | "mts" | "cts")) => SourceKind::NpmTypeScript,
+            _ => SourceKind::Ordinary,
+        };
+        // Large members share a separate budget so the extra source work
+        // cannot consume the entire archive deadline before later members.
+        if bytes.len() > LIMIT && large::eligible(kind, bytes.len()) {
+            let start = Instant::now();
+            self.inspect_source(path, bytes, kind);
+            self.large_time += start.elapsed();
+        } else {
+            self.inspect_source(path, bytes, kind);
+        }
     }
 
-    fn inspect_source(&mut self, path: &str, bytes: &[u8], javascript: bool) {
+    fn inspect_source(&mut self, path: &str, bytes: &[u8], kind: SourceKind) {
+        let javascript = kind == SourceKind::NpmJavaScript;
         self.count += 1;
         self.bytes += bytes.len();
+        let large = bytes.len() > LIMIT;
         let issue = if self.count > 2048 {
             Some("Source member count limit.")
         } else if self.bytes > 16 * 1024 * 1024 {
             Some("Total source byte limit.")
-        } else if bytes.len() > LIMIT {
-            Some("Source file byte limit.")
+        } else if large && !large::eligible(kind, bytes.len()) {
+            Some(
+                if matches!(kind, SourceKind::NpmJavaScript | SourceKind::NpmTypeScript) {
+                    "Large npm source exceeds the 2 MiB limit."
+                } else {
+                    "Source file byte limit."
+                },
+            )
+        } else if large && self.large_time >= large::PACKAGE_TIME {
+            Some("Large source package time limit.")
         } else {
             None
         };
         if let Some(reason) = issue {
             return self.gap_reason(path, "source.incomplete", reason);
         }
+        let deadline =
+            large.then(|| Instant::now() + FILE_TIME.min(large::PACKAGE_TIME - self.large_time));
         let nul = bytes.contains(&0);
         if nul {
             self.gap_reason(path, "source.incomplete", "Source contains a NUL byte.");
-            if !javascript {
+            if !javascript || large {
                 return;
             }
         }
-        let Ok(text) = std::str::from_utf8(bytes) else {
+        let Ok(original) = std::str::from_utf8(bytes) else {
             if nul {
                 return;
             }
             return self.gap_reason(path, "source.incomplete", "Source is not UTF-8.");
         };
-        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        let text = original.strip_prefix('\u{feff}').unwrap_or(original);
         let normalized;
         let text = if text.contains('\r') {
             normalized = text.replace("\r\n", "\n").replace('\r', "\n");
@@ -139,20 +191,33 @@ impl Scan {
         // host calls from a successful bounded parse of the complete text.
         if nul {
             if text.contains("WebAssembly")
-                && let Ok(mut checks) = compact::Checks::prepare(text, true)
+                && let Ok(mut checks) = compact::Checks::prepare(text, kind)
             {
                 let mut hits = Hits::default();
                 let masked = checks.mask_nuls(text);
-                if parse(path, &masked, &mut hits, &mut checks).is_ok() {
+                if parse(path, &masked, &mut hits, &mut checks, None).is_ok() {
                     hits.emit_wasm(self, path);
                 }
             }
             return;
         }
-        let mut checks = match compact::Checks::prepare(text, javascript) {
+        let mut checks = match compact::Checks::prepare(text, kind) {
             Ok(checks) => checks,
-            Err(reason) => return self.gap_reason(path, "source.line-limit", reason),
+            Err(reason) => {
+                self.gap_reason(path, "source.line-limit", reason);
+                if reason == compact::LINES
+                    && let Some(end) = deadline
+                {
+                    large::Indicators::collect(original, end).emit(self, path, &Hits::default());
+                }
+                return;
+            }
         };
+        // For a large file even the most permissive split must fit before
+        // building the tree. The visitor checks the actual delimiters below.
+        if large && checks.overlong {
+            return self.gap_reason(path, "source.incomplete", compact::LENGTH);
+        }
         let additional_review = checks.needs_review();
         let lower = path.to_ascii_lowercase();
         let name = lower.rsplit('/').next().unwrap_or_default();
@@ -169,15 +234,25 @@ impl Scan {
                 }
                 imports.push('\n');
             }
-            if !hits.0.contains_key("startup") {
+            if !hits.lines.contains_key("startup") {
                 return;
             }
             imports.as_str()
         } else {
             text
         };
-        let result = parse(&lower, text, &mut hits, &mut checks);
-        if checks.overlong {
+        // The parser may consume all remaining time. Keep bounded lexical
+        // evidence in reserve without extending the file or archive deadline.
+        let indicators = deadline.map(|end| large::Indicators::collect(original, end));
+        let result = parse(&lower, text, &mut hits, &mut checks, deadline);
+        if checks.documentation.is_some() && result.is_err() {
+            // A failed attempt to verify documentation cannot remove the
+            // original gap. Any remaining time may yield review evidence.
+            self.gap_reason(path, "source.line-limit", compact::LINES);
+            if let Some(found) = indicators {
+                found.emit(self, path, &hits);
+            }
+        } else if checks.overlong {
             self.gap_reason(path, "source.line-limit", compact::LENGTH);
         } else if let Err(reason) = result {
             let rule = if matches!(reason, compact::LENGTH | compact::REPLACEMENT) {
@@ -186,6 +261,41 @@ impl Scan {
                 "source.syntax-or-limit"
             };
             self.gap_reason(path, rule, reason);
+            if matches!(
+                reason,
+                large::WORK_LIMIT | large::DENSITY | large::TOTAL | PARSE_TIMEOUT | INTERRUPTED
+            ) && let Some(found) = indicators
+            {
+                found.emit(self, path, &hits);
+            }
+        } else if large {
+            self.add(
+                Decision::Review,
+                "npm.large-source",
+                path,
+                if checks.documentation.is_some() {
+                    "Whole-file inspection counted verified documentation comments separately from other lines."
+                } else {
+                    "Large npm source required bounded whole-file inspection."
+                },
+                "Compare the packaged file with the readable upstream source and verify its build.",
+            );
+        } else if result == Ok(true) {
+            self.add(
+                Decision::Review,
+                "source.declaration-review",
+                path,
+                "TypeScript declarations required additional checks of flat unions or grammar compatibility.",
+                "Compare the declarations with the implementation and upstream sources.",
+            );
+        } else if additional_review && kind == SourceKind::WheelPython {
+            self.add(
+                Decision::Review,
+                "source.literal-replacement",
+                path,
+                "Python source contains literal U+FFFD in comments or ordinary quoted text.",
+                "Check the original encoding and confirm these characters are intentional.",
+            );
         } else if additional_review {
             self.add(
                 Decision::Review,
@@ -247,10 +357,26 @@ fn unsupported_encoding(text: &str) -> bool {
 }
 
 #[derive(Default)]
-struct Hits(BTreeMap<&'static str, usize>);
+struct Hits {
+    lines: BTreeMap<&'static str, usize>,
+    sites: BTreeMap<&'static str, usize>,
+    density_stop: Option<usize>,
+}
 impl Hits {
     fn mark(&mut self, kind: &'static str, line: usize) {
-        self.0.entry(kind).or_insert(line);
+        self.lines.entry(kind).or_insert(line);
+    }
+    // Suppress a lexical duplicate only at the exact primary call site.
+    // A pair rule reports its second site only when both halves are present.
+    fn reported_site(&self, rule: &str) -> Option<usize> {
+        let kind = match rule {
+            "npm.partial-wasm" => "wasm",
+            "npm.partial-native" => "native",
+            "npm.partial-dynamic" if self.lines.contains_key("encoded") => "dynamic",
+            "npm.partial-process" if self.lines.contains_key("network") => "process",
+            _ => return None,
+        };
+        self.sites.get(kind).copied()
     }
     fn credential_path(&mut self, s: &str, line: usize) {
         let s = s.to_ascii_lowercase().replace('\\', "/");
@@ -426,13 +552,15 @@ impl Hits {
         let (kind, related) = match rule.trigger {
             Signature(_) => return,
             Pair(a, b) => {
-                let Some(line) = self.0.get(b) else { return };
+                let Some(line) = self.lines.get(b) else {
+                    return;
+                };
                 (a, Some(line))
             }
             Startup(_) if !startup => return,
             Startup(a) | Mark(a) => (a, None),
         };
-        if let Some(line) = self.0.get(kind) {
+        if let Some(line) = self.lines.get(kind) {
             let evidence;
             let detail = if let Some(other) = related {
                 evidence = format!("{} Related line {other}.", rule.evidence);
@@ -730,6 +858,13 @@ fn inspect_call<'a>(
     }
     let callee = callee(n, source, names);
     let kind = hits.call(&callee, line);
+    if matches!(kind, "native" | "dynamic" | "process") {
+        hits.sites.entry(kind).or_insert_with(|| {
+            n.child_by_field_name("constructor")
+                .unwrap_or(n)
+                .start_byte()
+        });
+    }
     let Some(args) = n.child_by_field_name("arguments") else {
         return;
     };
@@ -742,6 +877,11 @@ fn inspect_call<'a>(
     let Some(first) = values.next() else { return };
     if wasm_instantiation(n, source, names) {
         hits.mark("wasm", line);
+        hits.sites.entry("wasm").or_insert_with(|| {
+            n.child_by_field_name("constructor")
+                .unwrap_or(n)
+                .start_byte()
+        });
     }
     // Distinguish setting a credential-bearing request field from naming
     // a field in a schema or setting a pagination cursor.
@@ -835,12 +975,21 @@ fn inspect_call<'a>(
     }
 }
 
+struct ParseBudget {
+    deadline: Instant,
+    count: usize,
+    nesting: declarations::Nesting,
+    window: Option<large::Window>,
+}
+
+// A successful pass reports whether extra declaration review is needed.
 fn parse(
     path: &str,
     source: &str,
     hits: &mut Hits,
     compact: &mut compact::Checks,
-) -> Result<(), &'static str> {
+    large_deadline: Option<Instant>,
+) -> Result<bool, &'static str> {
     let language = match path.rsplit('.').next() {
         Some("py" | "pyw" | "pth") => tree_sitter_python::LANGUAGE,
         Some("ts" | "mts" | "cts" | "flow") => tree_sitter_typescript::LANGUAGE_TYPESCRIPT,
@@ -853,32 +1002,36 @@ fn parse(
     }
     // Both passes share the deadline and node budget. Keep the first pass's
     // indicators even when the grammar retry succeeds.
-    let start = Instant::now();
-    let mut count = 0;
+    let file_deadline = Instant::now() + FILE_TIME;
+    let mut budget = ParseBudget {
+        deadline: large_deadline.map_or(file_deadline, |d| d.min(file_deadline)),
+        count: 0,
+        nesting: declarations::Nesting::new(path),
+        window: large_deadline.map(|_| large::Window::default()),
+    };
     let mut original = declarations::Checks::default();
     if walk_source(
         &mut parser,
         source,
         hits,
-        start,
-        &mut count,
+        &mut budget,
         &mut original,
         compact,
     )? {
-        return Ok(());
+        return Ok(budget.nesting.review);
     }
-    if let Some((normalized, mut checks)) = declarations::retry(path, source, &original)
+    if large_deadline.is_none()
+        && let Some((normalized, mut checks)) = declarations::retry(path, source, &original)
         && walk_source(
             &mut parser,
             &normalized,
             hits,
-            start,
-            &mut count,
+            &mut budget,
             &mut checks,
             compact,
         )?
     {
-        return Ok(());
+        return Ok(budget.nesting.review || checks.review);
     }
     Err("Incomplete syntax tree.")
 }
@@ -887,51 +1040,70 @@ fn walk_source(
     parser: &mut Parser,
     source: &str,
     hits: &mut Hits,
-    start: Instant,
-    count: &mut usize,
+    budget: &mut ParseBudget,
     checks: &mut declarations::Checks,
     compact: &mut compact::Checks,
 ) -> Result<bool, &'static str> {
-    let expired = || start.elapsed() > Duration::from_millis(500);
+    let expired = || Instant::now() >= budget.deadline;
     if expired() {
-        return Err("Source parsing time limit.");
+        return Err(PARSE_TIMEOUT);
     }
+    let large = budget.window.is_some();
+    let mut callbacks = 0;
     let mut progress = |_: &tree_sitter::ParseState| {
-        if expired() {
+        callbacks += 1;
+        if expired() || (large && callbacks > large::MAX_CALLBACKS) {
             ControlFlow::Break(())
         } else {
             ControlFlow::Continue(())
         }
     };
     let options = ParseOptions::new().progress_callback(&mut progress);
+    let mut covered = 0;
     let Some(tree) = parser.parse_with_options(
         &mut |i: usize, _| {
             let end =
                 source.floor_char_boundary(source.len().min(i.saturating_add(compact::CHUNK)));
+            if i <= covered {
+                covered = covered.max(end);
+            }
             source.as_bytes().get(i..end).unwrap_or_default()
         },
         None,
         Some(options),
     ) else {
-        return Err("Source parsing interrupted.");
+        if large && callbacks > large::MAX_CALLBACKS {
+            return Err(large::WORK_LIMIT);
+        }
+        return Err(INTERRUPTED);
     };
+    if large && (covered != source.len() || tree.root_node().end_byte() != source.len()) {
+        return Err("Incomplete source byte coverage.");
+    }
     let mut names = BTreeMap::new();
     let mut constants = Constants::new();
     let mut bindings = flow::Bindings::default();
-    let track_declarations = tree.root_node().has_error() || !checks.complete();
+    let track_declarations = !large && (tree.root_node().has_error() || !checks.complete());
     let mut walk = tree.walk();
     let mut depth = 0;
     loop {
         let n = walk.node();
-        *count += 1;
-        if depth > 128 {
-            return Err("Syntax tree depth limit.");
-        }
-        if *count > 100000 {
+        budget.count += 1;
+        budget.nesting.check(n, depth)?;
+        if let Some(window) = &mut budget.window {
+            if budget.count > 2 * large::NODES {
+                hits.density_stop = Some(n.start_byte());
+                return Err(large::TOTAL);
+            }
+            if let Err(reason) = window.visit(n.start_byte()) {
+                hits.density_stop = Some(n.start_byte());
+                return Err(reason);
+            }
+        } else if budget.count > large::NODES {
             return Err("Syntax tree node limit.");
         }
         if expired() {
-            return Err("Source parsing time limit.");
+            return Err(PARSE_TIMEOUT);
         }
         if track_declarations {
             checks.visit(n);
@@ -1018,6 +1190,12 @@ fn walk_source(
         while !walk.goto_next_sibling() {
             if !walk.goto_parent() {
                 compact.finish(source)?;
+                if large && budget.count != tree.root_node().descendant_count() {
+                    return Err("Incomplete syntax tree traversal.");
+                }
+                if expired() {
+                    return Err(PARSE_TIMEOUT);
+                }
                 return Ok(!tree.root_node().has_error() && checks.complete());
             }
             depth -= 1;

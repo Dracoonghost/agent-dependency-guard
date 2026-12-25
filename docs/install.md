@@ -1,6 +1,6 @@
 # Install Agent Dependency Guard
 
-## Alpha.7 source preview
+## Alpha.8 source candidate
 
 Use this reviewed checkout to test the new offline scanner, hook and pre-push features. With Rust 1.95 or newer and a C compiler, run these commands from the source root.
 
@@ -11,13 +11,29 @@ adg --offline doctor
 adg --offline rules list
 ```
 
-Check for `0.2.0-alpha.7` and threat library `1.4.0`. Building may require a download of locked crates. Add `--offline` to the Cargo command when all dependencies are cached. See [agent setup](agent-setup.md) and [pre-push protection](pre-push.md). The CLI does not change system security settings.
+Check for `0.2.0-alpha.8` and threat library `1.4.0`. Building may require a download of locked crates. Add `--offline` to the Cargo command when all dependencies are cached. See [agent setup](agent-setup.md) and [pre-push protection](pre-push.md). The CLI does not change system security settings.
+
+Run `adg demo` first. Expect ALLOW, BLOCK and ALLOW for three fictional Python examples. Run `adg` in one of your projects to discover supported inputs. The following downloads and Git tag refer to the published alpha.7 preview. To test candidate changes, use the source build above.
+
+## When a check is incomplete
+
+| What you see | Next step |
+|---|---|
+| No supported inputs | Choose the service folder with `adg check PATH` or select a supported file directly. |
+| Missing Python artifacts | Supply matching pure wheels for exact pins with `adg check requirements.txt --wheelhouse DIR`. |
+| Unopened npm archive | Use [an independently trusted integrity value](cli.md) for that exact archive. A mismatch blocks review. |
+| UNAVAILABLE, PARTIAL or STALE advisories | Request current records from your trusted cache owner. Retry with `--cache DIR`. An empty cache provides no evidence. |
+| Local checks incomplete | Inspect the indicated file, coverage limit or unsupported content separately. A fresh advisory cannot finish a local scan. |
+| A manifest passes but strict push stops | [Review the committed tip](pre-push.md#before-your-first-push) to check lock pairing and evidence. |
+| Setup conflict | Preview with `--json` and compare the generated entries. Keep existing settings and hooks intact. |
+
+NOT CHECKED means the review did not attempt that check. A local ALLOW can coexist with missing required advisories and an overall UNKNOWN. [Read the assessment](cli.md#read-the-assessment) before acting.
 
 ## No installation required for file comparison
 
 Download [adg-review.html](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-review.html) and open the saved page in a browser. Select one supported dependency file or compare two versions privately. [Coverage](coverage.md#standalone-browser-review) describes the difference between this page and a CLI report.
 
-## One command on macOS or Linux
+## Install the published alpha.7 CLI from Git
 
 With [Rust and Cargo](https://rustup.rs/) 1.95 or newer, run this in Terminal from any directory. Cargo fetches the public preview and builds ADG on your computer. You need internet access for the first build. No GitHub account, downloaded executable, administrator privileges or archive extraction is required.
 
@@ -76,7 +92,9 @@ From a trusted Git checkout with an authenticated GitHub CLI, `sh packaging/inst
 
 ## Browser reports
 
-`adg ui` uses the built-in policy, reads compatible files from one directory and shows each input separately. Choose a specific path with `adg ui Cargo.lock`, `adg ui requirements.txt` or `adg ui review.json`. Use `--cache DIR` for previously collected evidence. Network lookups are disabled. UNKNOWN means evidence is incomplete.
+`adg ui` in the candidate keeps the overall decision visible above each input. Use **Next issue** to move among inputs that need attention, then filter by rule or evidence. **Print view** prints the selected input and current filters. Demo examples stay separate from your project.
+
+The report uses the built-in policy, reads compatible files from one directory and shows each input separately. Choose a specific path with `adg ui Cargo.lock`, `adg ui requirements.txt` or `adg ui review.json`. Use `--cache DIR` for previously collected evidence. Network lookups are disabled. UNKNOWN means evidence is incomplete.
 
 The browser reads a self-contained HTML snapshot. It needs no account, background process, listening port or remote scripts. The default file is saved under the system temporary directory and its path is printed. If the browser does not open automatically, open the HTML file manually. To choose the destination and skip automatic opening, use `adg ui --output report.html`. Existing files are protected. Rerun to refresh. Delete reports after use, particularly if they contain private names. A successful export indicates file creation only. In CI use the scanner exit code and check the expected scope.
 

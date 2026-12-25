@@ -51,6 +51,7 @@ fn editor_setting(line: &str) -> bool {
         "block_comment_end" => value == "*/",
         "quote_type" => matches!(value, "auto" | "single" | "double"),
         "indent_style" => matches!(value, "space" | "tab" | "off"),
+        "indent" => value == "off",
         "charset" => matches!(
             value,
             "utf-8" | "utf-8-bom" | "utf-16be" | "utf-16le" | "latin1"
@@ -82,13 +83,32 @@ fn attributes(line: &str) -> bool {
 
 // Limited extensions for lint and Babel configs. Strict JSON validation,
 // including duplicate keys, still follows.
-fn lint_object(bytes: &[u8]) -> Result<(Value, bool)> {
+fn lint_object(bytes: &[u8], eslint: bool) -> Result<(Value, bool)> {
     let mut clean = bytes.to_vec();
-    // Allow whole-line // comments only. JSON does not permit literal
-    // newlines in strings. Preserve every newline and all other tokens.
+    let mut inline_comment = false;
+    // Keep all line boundaries. Only ESLint can add a line comment after
+    // an actual comma outside quoted text. Never join tokens across lines.
     for line in clean.split_mut(|&b| b == b'\n') {
         if line.trim_ascii_start().starts_with(b"//") {
             line.fill(b' ');
+        } else if eslint {
+            let mut quoted = false;
+            let mut escaped = false;
+            for i in 0..line.len() {
+                if escaped {
+                    escaped = false;
+                } else if quoted && line[i] == b'\\' {
+                    escaped = true;
+                } else if line[i] == b'"' {
+                    quoted = !quoted;
+                } else if !quoted && line[i..].starts_with(b"//") {
+                    if line[..i].trim_ascii_end().ends_with(b",") {
+                        line[i..].fill(b' ');
+                        inline_comment = true;
+                    }
+                    break;
+                }
+            }
         }
     }
     let mut quoted = false;
@@ -133,7 +153,7 @@ fn lint_object(bytes: &[u8]) -> Result<(Value, bool)> {
         }
     }
     normalized.extend_from_slice(&clean[copied..]);
-    Ok((object(&normalized)?, copied != 0))
+    Ok((object(&normalized)?, copied != 0 || inline_comment))
 }
 
 fn config_value(key: &str, value: &Value) -> bool {
@@ -613,18 +633,36 @@ pub(super) fn project_metadata(scan: &mut Scan, path: &str, leaf: &str, bytes: &
                 || adg::wheel::valid_version(v.strip_prefix('v').unwrap_or(v))
         }
         ".prettierignore" | ".npmignore" | ".eslintignore" | ".gitignore" | "_gitignore"
-        | ".gitattributes" | ".editorconfig" => text.lines().all(|raw| {
-            let line = raw.trim();
-            raw.len() <= 4096
-                && !line.starts_with("#!")
-                && (line.is_empty()
-                    || line.starts_with('#')
-                    || match leaf {
-                        ".editorconfig" => editor_setting(line),
-                        ".gitattributes" => attributes(line),
-                        _ => pattern(line),
-                    })
-        }),
+        | ".gitattributes" | ".editorconfig" => {
+            let mut nonstandard_indent = false;
+            let supported = text.lines().all(|raw| {
+                let line = raw.trim();
+                raw.len() <= 4096
+                    && !line.starts_with("#!")
+                    && (line.is_empty()
+                        || line.starts_with('#')
+                        || match leaf {
+                            ".editorconfig" => {
+                                nonstandard_indent |= line
+                                    .split_once('=')
+                                    .is_some_and(|(key, _)| key.trim() == "indent");
+                                editor_setting(line)
+                            }
+                            ".gitattributes" => attributes(line),
+                            _ => pattern(line),
+                        })
+            });
+            if supported && nonstandard_indent {
+                scan.add(
+                    Decision::Review,
+                    "npm.tool-configuration",
+                    path,
+                    "EditorConfig includes the nonstandard indent setting disabled with off.",
+                    "Check how the editor handles this setting.",
+                );
+            }
+            supported
+        }
         ".jshintrc" if bytes.len() <= 65536 => object(bytes).is_ok_and(|doc| {
             doc.as_object().is_some_and(|map| {
                 map.iter().all(|(k, v)| match k.as_str() {
@@ -645,11 +683,11 @@ pub(super) fn project_metadata(scan: &mut Scan, path: &str, leaf: &str, bytes: &
                 return false;
             }
             let doc = if matches!(leaf, ".eslintrc" | ".babelrc") {
-                lint_object(bytes)
+                lint_object(bytes, leaf == ".eslintrc")
             } else {
                 object(bytes).map(|doc| (doc, false))
             };
-            let Ok((Value::Object(fields), bare_keys)) = doc else {
+            let Ok((Value::Object(fields), extended_syntax)) = doc else {
                 return false;
             };
             if !fields.iter().all(|(k, v)| {
@@ -678,6 +716,7 @@ pub(super) fn project_metadata(scan: &mut Scan, path: &str, leaf: &str, bytes: &
                                 | "extension"
                                 | "functions"
                                 | "instrument"
+                                | "instrumentation"
                                 | "lines"
                                 | "reporter"
                                 | "sourceMap"
@@ -688,7 +727,8 @@ pub(super) fn project_metadata(scan: &mut Scan, path: &str, leaf: &str, bytes: &
             }) {
                 return false;
             }
-            if bare_keys
+            if extended_syntax
+                || fields.contains_key("instrumentation")
                 || fields.keys().any(|k| {
                     matches!(
                         k.as_str(),
@@ -704,7 +744,7 @@ pub(super) fn project_metadata(scan: &mut Scan, path: &str, leaf: &str, bytes: &
                 })
             {
                 scan.add(Decision::Review, "npm.tool-configuration", path,
-                    "Tool configuration can select external modules.",
+                    "Tool configuration uses extended syntax, instrumentation settings or module selection.",
                     "Check configured plugins, parsers, presets and reporters before running development tools.");
             }
             true

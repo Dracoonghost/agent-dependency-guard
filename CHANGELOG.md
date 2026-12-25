@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0-alpha.8 · Unreleased
+
+- Guide the first offline check, show what remains unchecked and explain how to verify or undo agent and Git setup.
+- Check generated hook files and cache setup with `adg setup --verify` or `adg sync --verify`. The read-only check exits 2 on missing or conflicting configuration.
+- Show the overall decision in browser snapshots. Navigate between flagged inputs, filter findings and distinguish local inspection, advisory evidence and YARA-X coverage.
+- Accept independently trusted npm archive integrity values in `check` and `ui` through the existing inspection path. Preserve offline defaults, decision precedence and exit codes.
+- Extend bounded offline inspection of large npm sources and retain review evidence at syntax limits. Incomplete inspection still returns UNKNOWN unless a blocking finding takes precedence.
+
 ## 0.2.0-alpha.7 · Package detection and agent install review
 
 - Add seven JavaScript and TypeScript checks for property traversal, query updates, byte limits, stream handling, repeated input scans and task runners. Library 1.4.0 contains 33 Rust indicators and 12 embedded YARA-X signatures.

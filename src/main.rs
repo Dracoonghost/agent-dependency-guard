@@ -31,7 +31,8 @@ use std::{
 #[derive(Parser)]
 #[command(
     version,
-    about = "Discover projects, audit locked versions and review Python wheels offline by default."
+    about = "Review dependencies, lockfiles and source locally. Nothing is installed.",
+    after_help = "Start offline\n  adg              Discover inputs without changing files\n  adg demo         Try three fictional reviews\n  adg check        Review this directory in the terminal\n  adg ui           Open a private HTML snapshot\n\nCheck exit codes   0 ALLOW   10 REVIEW   11 BLOCK   12 UNKNOWN   2 input error"
 )]
 struct Args {
     #[command(subcommand)]
@@ -56,21 +57,27 @@ struct Args {
 }
 #[derive(Subcommand)]
 enum Command {
-    /// Review all supported files in one directory, a single lock or a pure Python wheel.
+    /// Review recognized top-level inputs, one source file, lock, npm tarball or pure wheel.
     Check {
         #[arg(default_value = ".")]
         path: PathBuf,
         /// Match one Python manifest against a trusted directory of local wheels.
         #[arg(long)]
         wheelhouse: Option<PathBuf>,
+        /// Independently trusted SRI for one npm .tgz, e.g. sha512-BASE64.
+        #[arg(long, conflicts_with = "wheelhouse")]
+        integrity: Option<String>,
     },
     /// Open an offline report in the browser. Use --output to save without opening.
     Ui {
-        /// Project directory, supported manifest, pure Python wheel or ADG JSON lock.
+        /// Same offline inputs as check. Exit 0 means the snapshot was saved.
         path: Option<PathBuf>,
         /// Match one Python manifest against a trusted directory of local wheels.
         #[arg(long, conflicts_with = "demo", requires = "path")]
         wheelhouse: Option<PathBuf>,
+        /// Independently trusted SRI for one npm .tgz, e.g. sha512-BASE64.
+        #[arg(long, requires = "path", conflicts_with_all = ["wheelhouse", "demo"])]
+        integrity: Option<String>,
         /// Explore three fictional dependency reviews.
         #[arg(long, conflicts_with = "path")]
         demo: bool,
@@ -310,18 +317,30 @@ fn run(args: Args) -> Result<u8> {
         }
         ensure!(integrity.is_none(), "require a tarball");
     }
-    if let Command::Check { path, wheelhouse } = args.command {
+    if let Command::Check {
+        path,
+        wheelhouse,
+        integrity,
+    } = args.command
+    {
         ensure!(
             !args.public && args.policy.is_none() && args.rules.is_none(),
             "fixed offline policy"
         );
-        return check::run(&path, wheelhouse.as_deref(), args.cache, args.json, None);
+        return check::run(
+            &path,
+            wheelhouse.as_deref(),
+            args.cache,
+            args.json,
+            integrity.as_deref(),
+        );
     }
     if let Command::Ui {
         path,
         demo,
         output,
         wheelhouse,
+        integrity,
     } = args.command
     {
         if args.public
@@ -335,7 +354,14 @@ fn run(args: Args) -> Result<u8> {
             );
             return Ok(2);
         }
-        return ui::run(path, demo, output, args.cache, wheelhouse);
+        return ui::run(
+            path,
+            demo,
+            output,
+            args.cache,
+            wheelhouse,
+            integrity.as_deref(),
+        );
     }
     #[cfg(all(unix, feature = "staging"))]
     if let Command::Stage { vault, action } = args.command {

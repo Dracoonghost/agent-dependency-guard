@@ -1,6 +1,6 @@
 # Review package contents and outgoing Git changes
 
-These commands require the alpha.7 CLI. Build from a trusted ADG checkout with Rust 1.95 or later and a C compiler. Install the binary outside the repository you intend to review.
+Use a CLI built with the MCP feature for hook setup. Build from a trusted ADG checkout with Rust 1.95 or later and a C compiler. Install the binary outside the repository you intend to review.
 
 ```sh
 cargo install --locked --path . --features mcp --root "$HOME/.local"
@@ -8,13 +8,15 @@ cargo install --locked --path . --features mcp --root "$HOME/.local"
 
 ## Set up a project
 
-At the root of a trusted Git checkout, run the first command to preview the selected clients, files, executable, cache and policy. Inspect the full generated settings with `--json`. The second command writes project files.
+At the root of a trusted Git checkout, run the first command to preview the selected clients, files, executable, cache and policy. Inspect the full generated settings with `--json`. The second command writes project files. The last command checks the selected configuration without making changes.
 
 ```sh
 adg sync --strict
 adg sync --strict --apply
+adg sync --strict --verify
 ```
 
+- `--verify` checks the selected files against the generated content, including scanner path and hook mode, and requires a private cache directory. It exits 2 if the setup cannot be verified. JSON reports include `settings_verified` and `cache_present` on a completed verification. Test the actual client and evidence freshness separately. Specify client names to check the same set across machines. Without explicit names only currently detected clients and the Git hook are checked.
 - `adg sync` combines [agent setup](agent-setup.md) with a Git pre-push hook. Select clients explicitly with `adg sync codex claude` or use `--git-only`. Agent discovery is a local hint. Restart the client and review each trust prompt.
 - `adg setup` keeps the agent-only workflow. Add `--git` to include Git. `--strict` implies Git and controls only push decisions. Use `--hold` for agent install requests.
 - Add `--policy /trusted/team.toml` to use an external ownership policy requiring fresh advisories. The default private evidence directory is `$HOME/.adg-cache`. Keep it outside the project and protected from the agent. Choose an alternative with `--cache /trusted/cache`. No command in the hook enables network access.
@@ -29,6 +31,22 @@ adg sync --strict --apply
 | Broken scanner, malformed ref input, unreadable tip, exceeded Git input budget or overall timeout | Stop | Stop |
 
 A new branch gets a full tip review with no comparison. An unavailable nonzero base also produces UNKNOWN. ADG rejects incomplete records, inconsistent deletion markers and repeated destinations before scanning. Deleting a branch needs no tip scan. A push with no selected inputs is explicitly labeled. Git hook exits are 0 to continue, 1 to stop on a decision and 2 for invalid input or configuration. A missing executable also fails the hook. Use `adg head --json --cache "$HOME/.adg-cache"` for a full review of committed HEAD with the usual scanner exit codes.
+
+### Before your first push
+
+`adg check package.json` looks at the manifest alone. A strict pre-push hook also checks the committed lockfile and required advisory evidence. From the repository root, review the committed tip using the same private cache and policy as the hook. For the default cache and built-in policy, run the following command after committing.
+
+```sh
+adg head --cache "$HOME/.adg-cache"
+```
+
+| Finding | How to proceed |
+|---|---|
+| `npm.lock-unavailable` | Review and commit a supported lockfile alongside the manifest. |
+| `npm.root-unverified` | Reconcile the committed dependency declarations with the lock. Check the [supported lockfile formats](coverage.md). |
+| Missing or stale advisory evidence | Ask the cache owner for fresh evidence for the locked versions, then rerun the check. |
+
+An uncommitted fix leaves the outgoing Git objects unchanged. The tip review cannot predict every result of a push. The actual hook also checks the proposed refs and available remote bases.
 
 ### Hook managers and worktrees
 
@@ -65,7 +83,7 @@ adg inspect archive.tgz --integrity "$TRUSTED_SRI" --json
 adg inspect example-1.0-py3-none-any.whl --cache "$HOME/.adg-cache"
 ```
 
-The alpha.7 build compiles 12 embedded YARA-X signatures locally. Run `adg rules list` to see the full [threat detection library](threat-library.md). They run on nonempty files reached during supported wheel and digest-bound npm scans, plus selected standalone source and npm metadata inputs. A match produces REVIEW even when syntax analysis is incomplete. The [standalone prose exception](threat-library.md#scope-and-safeguards) retains a DNS-only match as informational when all relevant terms appear in separate sentences of one plain comment. Documentation and data in archives can still match. Run `adg doctor` to test the embedded rules and scanner reset.
+The scanner compiles 12 embedded YARA-X signatures locally. Run `adg rules list` to see the full [threat detection library](threat-library.md). They run on nonempty files reached during supported wheel and digest-bound npm scans, plus selected standalone source and npm metadata inputs. A match produces REVIEW even when syntax analysis is incomplete. The [standalone prose exception](threat-library.md#scope-and-safeguards) retains a DNS-only match as informational when all relevant terms appear in separate sentences of one plain comment. Documentation and data in archives can still match. Run `adg doctor` to test the embedded rules and scanner reset.
 
 ### Behavior indicators
 
@@ -85,11 +103,11 @@ ADG inspects selected Python, JavaScript and TypeScript expressions without exec
 
 The additional checks follow at most four assignments within a lexical block. Each trace is bounded to 96 visited expressions, eight levels and 4 KiB per expression. Other analysis and file limits still apply. Aliases, callbacks, other files, dynamic names and larger expressions can hide relationships. The engine does not observe actual network traffic or prove malicious intent.
 
-For a tarball, supply a single independently verified SRI value such as `sha512-` followed by the base64 digest of the compressed bytes. SHA-256 and SHA-384 also work. A mismatch blocks before decompression. An unbound tarball stays unopened and returns UNKNOWN, including in Git. The reader accepts a single gzip stream containing regular files and directories under `package/` with a root manifest. Older type packages can use a single directory matching the unscoped name in an `@types` manifest with an exact version. That layout permits only non-executable declaration files, the manifest and selected metadata and documentation. Limits are 8 MiB compressed, 16 MiB expanded, 4,096 members and 10 seconds checked between members. Unsupported entries or formats may require separate inspection. No extraction or package execution occurs.
+For a tarball, supply a single independently verified SRI value such as `sha512-` followed by the base64 digest of the compressed bytes. SHA-256 and SHA-384 also work. A mismatch blocks before decompression. An unbound tarball stays unopened and returns UNKNOWN, including in Git. The reader accepts a single gzip stream containing regular files and directories under `package/` with a root manifest. Older type packages can use a single directory matching the unscoped name in an `@types` manifest with an exact version. That layout permits only non-executable declaration files, the manifest and selected metadata and documentation. A directory such as `demo v1.2` requires `@types/demo` and a numeric `1.2.x` manifest version with an exact patch number. This layout triggers REVIEW. Limits are 8 MiB compressed, 16 MiB expanded, 4,096 members and 10 seconds checked between members. Unsupported entries or formats may require separate inspection. No extraction or package execution occurs.
 
-An oversized stream can still yield lifecycle or native build findings from complete entries in the bounded prefix. The stream remains incomplete. No source scan is attempted on an oversized stream. Truncated reports keep an example of each distinct rule when possible and include an incomplete finding. Non-executable UTF-8 license and notice files without a shebang or NUL are recognized as documentation regardless of filename case.
+An oversized stream stays UNKNOWN. ADG first checks signatures, manifest entries and native build markers in the bounded prefix. It then uses any remaining time to inspect complete source files in that prefix. A partial file cannot establish coverage or package identity. Truncated reports keep an example of each distinct rule when possible and include an incomplete finding. Non-executable UTF-8 license and notice files without a shebang or NUL are recognized as documentation regardless of filename case.
 
-Selected non-executable editor, ignore, lint and build metadata must match bounded formats. Tool settings that can load external modules require REVIEW. An extensionless command with an exact Node.js launch line is inspected as JavaScript and requires REVIEW. Literal Makefile recipes require REVIEW. Dynamic Makefiles and shell scripts remain incomplete even when text matching finds additional indicators.
+Selected non-executable editor, ignore, lint and build metadata must match bounded formats. Tool settings that can load external modules require REVIEW. So do `indent = off` in EditorConfig, boolean `instrumentation` in `.nycrc` and ESLint line comments following a comma outside a quoted string. Duplicate configuration keys in JSON remain unsupported. An extensionless command with an exact Node.js launch line is inspected as JavaScript and requires REVIEW. Literal Makefile recipes require REVIEW. Dynamic Makefiles and shell scripts remain incomplete even when text matching finds additional indicators.
 
 ADG looks for native and WebAssembly signatures in member bytes and records a SHA-256 digest. A noncanonical tar path remains incomplete, including when it resolves to the same destination as another entry.
 
@@ -110,10 +128,38 @@ Inspection can also retain verified inventory from a wheel with a dotted distrib
 
 Static checks use Tree-sitter for Python, JavaScript and TypeScript source. They flag selected credential and network operations, decoding with dynamic execution, networking with process or shell calls, native loading and Python startup indicators. Simple aliases and multiline calls are supported. Lifecycle command matching is textual. Findings identify locations without reproducing commands or source text. Co-occurrence within a file can be benign. Indirect calls, alias rebinding, dynamic imports and generated code can evade these checks.
 
-The reader normalizes CR and CRLF line endings and a leading UTF-8 byte order mark. It reports unsupported Python encoding declarations as incomplete. In Python path files it inspects import lines beginning at column one and preserves line numbers. Selected checks recognize simple literal assignments, environment lookups, credential paths and explicit request fields. A name can be reused or shadowed and the checks do not track data flow across scopes.
+The reader normalizes CR and CRLF line endings and a leading UTF-8 byte order mark. It reports unsupported Python encoding declarations as incomplete. In a wheel, a literal U+FFFD in valid UTF-8 Python source requires REVIEW if the parser accounts for every occurrence in comments or ordinary unprefixed strings and completes the file. Unsupported encodings, ambiguous text and incomplete syntax still produce UNKNOWN. In Python path files it inspects import lines beginning at column one and preserves line numbers. Selected checks recognize simple literal assignments, environment lookups, credential paths and explicit request fields. A name can be reused or shadowed and the checks do not track data flow across scopes.
 
-When a TypeScript declaration fails to parse, ADG can retry module-qualified types, type queries, type-only wildcard exports, variance modifiers and anonymous default signatures. It checks each substitution against the resulting syntax tree, retains the first pass's findings and shares the time and node budgets across passes. A failed check leaves the file incomplete. Non-executable `.js.flow` files can receive a partial compatibility check with the TypeScript grammar. A successful parse still requires REVIEW.
+When a TypeScript declaration fails to parse, ADG can retry module-qualified types, type queries, type-only wildcard exports, variance modifiers and anonymous default signatures. It checks each substitution against the resulting syntax tree, retains the first pass's findings and shares the time and node budgets across passes. Additional checked forms include `global` blocks directly inside declared modules, properties named `abstract` and optional mapped types with a space before the colon. These forms require REVIEW when the retry succeeds. A failed check leaves the file incomplete.
 
-Inside a digest-bound npm archive, JavaScript with a long physical line can receive an additional check. ADG feeds the full text to the parser in chunks of at most 32 KiB. Each region bounded by a newline or a semicolon token must also fit within 32 KiB. A semicolon inside a string or comment cannot split a region. Literal replacement characters in strictly decoded UTF-8 must be accounted for in comments or ordinary quoted string fragments. These exceptions require REVIEW even with a complete syntax tree. Unsupported forms, parser errors and exhausted budgets still produce UNKNOWN.
+In `.ts`, `.cts` and `.mts` files, ADG counts a flat sequence of union types as one level of nesting. Every syntax node still counts toward the inspection limits below. Grouping and nested types count toward the 128-level limit. A flat union that takes the syntax tree beyond 128 levels requires REVIEW, and physical depth past 512 always returns UNKNOWN.
 
-The source visitor allows up to 2,048 selected members, 16 MiB of source per package and 512 KiB per file. It bounds line length, line count, syntax tree depth and node count, parser time and retained indicators. Gaps return UNKNOWN. These are in-process limits. No isolation or general malware detection guarantee is implied.
+Non-executable `.js.flow` files can receive a partial compatibility check with the TypeScript grammar. A successful parse still requires REVIEW.
+
+Inside a digest-bound npm archive, JavaScript with a long physical line can receive an additional check. ADG feeds the full text to the parser in chunks of at most 32 KiB. Each region must fit within 32 KiB. Boundaries are newlines, semicolon tokens and commas separating array or object entries. Punctuation in strings, regular expressions or comments cannot split a region. Literal replacement characters in strictly decoded UTF-8 must be accounted for in comments or ordinary quoted string fragments. These exceptions require REVIEW even with a complete syntax tree. Unsupported forms, parser errors and exhausted budgets still produce UNKNOWN.
+
+### Large npm source files
+
+The source visitor allows up to 2,048 selected members and 16 MiB of source per package. The usual per-file limits are 512 KiB and 100,000 syntax nodes. For larger JavaScript and TypeScript files inside a digest-verified npm archive, ADG can inspect up to 2 MiB in one syntax tree. This keeps call sites, import aliases and line numbers connected across reads. The extra pass applies to `.js`, `.mjs`, `.cjs`, `.ts`, `.mts` and `.cts` members. Standalone files and Python wheels retain their original limits.
+
+| Check | Limit or required evidence |
+|---|---|
+| Input | Strict UTF-8 with no NUL bytes. The parser must read all normalized source bytes and reach the end. |
+| Syntax | One complete tree with every node visited. Large declarations receive no grammar rewrite. |
+| Complexity | At most 100,000 node starts in **any** 512 KiB span and 200,000 total. Existing depth and 32 KiB region limits apply. |
+| Lines | Up to 30,000 lines outside verified documentation. At most 30,000 line starts in any 512 KiB span and 60,000 lines total. |
+| Time and work | 500 ms per large file including any supplemental scan, 6,000 parser progress callbacks and a shared two-second budget for large source analysis within the archive deadline. |
+
+For large files over 30,000 lines, ADG checks whether documentation accounts for the excess. Only lines starting with `/**` or `*` after spaces or tabs can count toward this exception. The parser must confirm a complete `/** ... */` comment with no other text on its opening or closing line. Code, blank lines and unverified text count toward the usual 30,000. The whole source stays in the parser, including every comment. Unusually dense lines, ambiguous Unicode line separators or any failed check keep the extended inspection incomplete.
+
+Complete large files receive `npm.large-source` and require REVIEW. Missing coverage remains UNKNOWN. A finding from a partial scan can still help a reviewer. The scanner checks original member bytes with YARA-X independently of the syntax result.
+
+For eligible large files, ADG checks the original bytes for selected WebAssembly, worker, dynamic code, native loading and child process patterns before the parser can exhaust the time budget. This lexical check shares the existing deadlines. A complete syntax scan uses only its normal findings. If a line, parser work, node or time limit prevents completion, ADG can also report the collected patterns as `npm.partial-*` review findings.
+
+Each category reports at most one zero-based byte offset in the original archive member. ADG normally gives the first match. If the syntax visitor reaches a node limit, ADG prefers the last match at or beyond the stopping point. It suppresses a duplicate when the corresponding syntax finding already identifies the same call. Open the original file at the reported offset before formatting it.
+
+These patterns are leads for review. A module reference may be unused, a name may refer to a local definition and the lexical check can misread regular expressions or miss aliases, computed names and encoded code. It can also stop early on malformed input, excessive template nesting or timeout. Heavy CPU load may reduce the evidence available before a deadline. The inspection gap stays UNKNOWN even when there are no matches or fresh advisory data is available.
+
+For these oversized members, ADG also checks for quoted, contiguous base64 WebAssembly version 1 payloads, including selected data URLs. It checks up to four candidates per member and 2 MiB of encoded data per candidate. A matching header identifies bytes worth inspecting even if they appear in a comment. ADG reports a digest and available module details without running the module. Binary behavior stays UNKNOWN. Concatenated, escaped, compressed and dynamically generated payloads can escape this check.
+
+These limits operate inside the scanner process. They provide no isolation or general malware detection guarantee.

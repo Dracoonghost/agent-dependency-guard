@@ -1,6 +1,6 @@
 # Check an agent's proposed dependency before installation
 
-The alpha.7 CLI adds an offline MCP tool and a shell hook. The agent can ask for a new package check each time. A client that runs the hook checks supported commands even if the agent never asks MCP. The hook cannot control a second shell, a missing integration or an agent that can edit its own settings.
+The MCP build includes an offline MCP tool and a shell hook. The agent can ask for a new package check each time. A client that runs the hook checks supported commands even if the agent never asks MCP. The hook cannot control a second shell, a missing integration or an agent that can edit its own settings.
 
 ## Set up a trusted project
 
@@ -13,9 +13,12 @@ cargo install --path . --locked --features mcp
 For agent hooks and [Git pre-push protection](pre-push.md) together, use `adg sync` from the Git root. For agent setup alone, preview the detected clients and enable the ones you use.
 
 ```sh
-adg setup
+adg setup codex claude
 adg setup codex claude --apply
+adg setup codex claude --verify
 ```
+
+The last command verifies the selected generated files and private cache directory without writing. Exit 2 means the requested setup could not be verified. Repeat the original options, including client names, and use the same binary. Automatic discovery checks only clients currently detected. Check the client event separately using the [hook test](#verify-the-hook-without-installing-anything). To undo this example, run `adg setup codex claude --remove --apply` from the same project.
 
 You can select `kiro`, `cursor` or `gemini` as well. Use `adg setup --apply` for detected clients or `adg setup --all --apply` for all five. Discovery checks command paths, project and home directories, and selected macOS applications. These are hints. It never launches a client. All generated settings apply only to the selected project.
 

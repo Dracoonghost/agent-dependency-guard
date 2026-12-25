@@ -116,6 +116,56 @@ class GitProtection(unittest.TestCase):
         self.push(":refs/heads/remove")
         self.assertNotIn("refs/heads/remove", self.remote())
 
+    def test_first_run_explains_preview_verification_and_undo(self):
+        cmd = [ADG, "sync", "codex", "--strict", "--hold"]
+        preview = self.invoke(*cmd).stdout
+        self.assertIn("stop BLOCK, REVIEW and UNKNOWN", preview)
+        self.assertIn("even ALLOW", preview)
+        self.assertIn("creates the private cache", preview)
+        self.assertFalse(self.cache.exists())
+        self.assertFalse(self.hook.exists())
+        self.assertIn("--remove --apply", self.invoke(*cmd, "--apply").stdout)
+        self.assertIn("already match", self.invoke(*cmd).stdout)
+        self.invoke(*cmd, "--remove", "--apply")
+        self.assertFalse(self.hook.exists())
+        self.assertTrue(self.cache.is_dir())
+        self.assertIn("No matching files", self.invoke(*cmd, "--remove").stdout)
+
+    def test_verify_is_read_only_and_fails_on_drift(self):
+        cmd = [ADG, "sync", "codex", "--strict"]
+        def verify(ok):
+            p = self.invoke(*cmd, "--verify", "--json", ok=ok)
+            self.assertEqual(p.returncode, 0 if ok else 2)
+            report = json.loads(p.stdout)
+            self.assertEqual(report["settings_verified"], ok)
+            for key in ("network", "applied", "install_authorized"):
+                self.assertFalse(report[key])
+            return report
+        self.assertEqual(set(verify(False)["files"].values()), {"missing"})
+        for flag in ("--apply", "--remove"):
+            self.invoke(*cmd, "--verify", flag, ok=False)
+        self.assertFalse(self.hook.exists())
+        self.assertFalse(self.cache.exists())
+        self.invoke(*cmd, "--apply")
+        self.assertEqual(set(verify(True)["files"].values()), {"matches"})
+        self.invoke(ADG, "setup", "codex", "--verify")
+        self.invoke(ADG, "sync", "codex", "--verify", ok=False)
+        self.hook.chmod(0o600)
+        self.assertTrue(verify(False)["conflict"])
+        self.hook.chmod(0o700)
+        self.cache.rmdir()
+        self.assertFalse(verify(False)["cache_present"])
+        self.assertFalse(self.cache.exists())
+        self.cache.mkdir(mode=0o700)
+        config = self.project / ".codex/hooks.json"
+        config.write_text("user changes")
+        self.assertTrue(verify(False)["conflict"])
+        self.assertEqual(config.read_text(), "user changes")
+        config.unlink()
+        config.symlink_to(self.hook)
+        self.assertTrue(verify(False)["conflict"])
+        self.assertTrue(config.is_symlink())
+
     def test_setup_auto_preview_idempotent_modes_conflicts_and_removal(self):
         (self.project / ".codex").mkdir()
         plan = json.loads(self.invoke(ADG, "sync", "--json").stdout)

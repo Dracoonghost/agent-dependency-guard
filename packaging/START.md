@@ -1,19 +1,44 @@
-# Agent Dependency Guard • CLI preview
+# Agent Dependency Guard · alpha.8 preview
 
-This is a terminal tool. Opening the executable in Finder does not install it. Preview builds do not have Apple Developer ID signatures or notarization. If macOS reports that the developer cannot be verified, stop and use the local build below. Keep system protections enabled.
+ADG is a terminal tool. Leave Mac protections enabled. This preview lacks Apple Developer ID signing and notarization. If macOS rejects the binary, stop and use the matching reviewed source with Rust 1.95+ and a C compiler. From the source root, run `cargo install --path . --locked --features mcp`.
 
-With Rust 1.95 or newer, build from the matching reviewed source checkout in Terminal.
+## Start in Terminal
+
+Verify the ZIP against a trusted release checksum before extracting. For a temporary CI build, compare the binary and installer hashes against the trusted build log. In the verified preview directory, run the following commands.
 
 ```sh
-cargo install --path . --locked --features mcp
+sh install.sh
+"$HOME/.local/bin/adg" doctor
+"$HOME/.local/bin/adg" demo
 ```
 
-On a system that accepts the preview, verify the ZIP against the release checksums before extracting it. For temporary Actions builds, compare the hashes for adg and install.sh with the matching build log. Run `sh install.sh` in this directory. It checks the binary, runs the offline diagnostic and installs in ~/.local/bin without changing shell configuration or replacing another executable.
+The installer checks the executable, runs an offline diagnostic and places a copy in `~/.local/bin`. It preserves your shell configuration and existing executables. The fictional demo shows ALLOW, BLOCK and ALLOW. The second wheel claims a protected import.
 
-In the directory containing your dependency files, run `"$HOME/.local/bin/adg" check` for a terminal review or `"$HOME/.local/bin/adg" ui` for a browser report. UNKNOWN means a required check lacks evidence. Use `"$HOME/.local/bin/adg" demo` to see a complete offline example. The local report stays on this computer. No result authorizes installation.
+## Review one service
 
-For alpha.7, run `"$HOME/.local/bin/adg" setup` in a trusted project to preview clients. Select one with `"$HOME/.local/bin/adg" setup codex --apply` and review the client trust prompts. Existing configuration files are preserved. The shell hook stops recognized installs if evidence is missing. Read docs/agent-setup.md in the source checkout for cache setup and limits. Repeat the same setup command with `--remove` before uninstalling.
+In the directory containing dependency files, run the following commands individually.
 
-Run `"$HOME/.local/bin/adg" --offline rules list` to see the built-in checks. The CLI includes THIRD-PARTY-NOTICES.txt in its bundle. A finding indicates something to review. A local ALLOW cannot establish that a package is patched or authorize installation.
+```sh
+"$HOME/.local/bin/adg"
+"$HOME/.local/bin/adg" check
+"$HOME/.local/bin/adg" ui
+```
 
-To uninstall the preview remove only the copy installed by this script. For the Cargo build use `cargo uninstall agent-dependency-guard`.
+The first command discovers inputs without writing files. The second reviews them offline. The third opens a private HTML snapshot. To save without opening, add `--output review.html`. Delete reports after use if they contain private names.
+
+| Check result | Action |
+|---|---|
+| BLOCK · 11 | Stop and resolve the blocking finding. |
+| UNKNOWN · 12 | Supply missing evidence or review incomplete files separately. |
+| REVIEW · 10 | Investigate the flagged behavior. |
+| ALLOW · 0 | Check the reported scope. Installation requires separate permission. |
+
+Use `check` for automation. Input errors can exit 2. Saving a report can succeed with any decision. Run `"$HOME/.local/bin/adg" rules list` to see the built-in checks.
+
+## Optional project protection
+
+In a trusted Git root, preview Codex and strict pre-push protection with `"$HOME/.local/bin/adg" sync codex --strict`. For Git alone use `--git-only` in place of `codex`. Check the paths and files. Add `--apply` only to make the reviewed changes. Replace `--apply` with `--verify` to check the selected files and private cache directory. Test live hook execution and cache freshness separately. Restart your client and review its trust prompts.
+
+Missing required evidence stops recognized installs and strict pushes. An empty private cache supplies no evidence. See docs/agent-setup.md and docs/pre-push.md in the matching source for cache setup, hook tests and coverage limits.
+
+Before removing or moving the binary, repeat the same setup options with `--remove --apply`. This preserves the cache and user-edited files. Remove only the installed copy. For a Cargo installation use `cargo uninstall agent-dependency-guard`.

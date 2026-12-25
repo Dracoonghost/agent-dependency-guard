@@ -14,27 +14,37 @@ fn report(
     demo_only: bool,
     cache: Option<PathBuf>,
     wheelhouse: Option<&Path>,
-) -> Result<String> {
+    integrity: Option<&str>,
+) -> Result<(String, Option<adg::Decision>)> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let mut items = vec![];
     let mut reports = vec![];
+    let mut decision = None;
     if !demo_only {
-        let result = check::collect(path, wheelhouse, cache.clone(), now, None)?;
+        let result = check::collect(path, wheelhouse, cache.clone(), now, integrity)?;
+        decision = Some(result.decision);
         items = result.items;
         reports = result.reports;
     }
     let demo: Vec<_> = demo::cases()?
         .into_iter()
         .zip(["Expected owner", "Unexpected provider", "Shared namespace"])
-        .map(|(r, name)| check::python(name, r))
+        .map(|(r, name)| {
+            let mut row = check::python(name, r);
+            row["next_step"] = check::next_step(&row).into();
+            row
+        })
         .collect();
     let data = serde_json::to_vec(
-        &json!({"reports":reports,"items":items,"demo":demo,"demoOnly":demo_only,
+        &json!({"reports":reports,"items":items,"demo":demo,"demoOnly":demo_only,"decision":decision,
         "at":now,"version":env!("CARGO_PKG_VERSION"),"cache":cache.is_some(),"install_authorized":false}),
     )?;
     ensure!(data.len() <= 16 * 1024 * 1024, "report too large");
     // Encode all input as data and render using textContent only.
-    Ok(include_str!("ui.html").replace("__ADG_DATA__", &STANDARD.encode(data)))
+    Ok((
+        include_str!("ui.html").replace("__ADG_DATA__", &STANDARD.encode(data)),
+        decision,
+    ))
 }
 
 fn save(html: &str, output: Option<PathBuf>) -> Result<PathBuf> {
@@ -66,12 +76,14 @@ pub fn run(
     output: Option<PathBuf>,
     cache: Option<PathBuf>,
     wheelhouse: Option<PathBuf>,
+    integrity: Option<&str>,
 ) -> Result<u8> {
-    let Ok(html) = report(
+    let Ok((html, decision)) = report(
         path.as_deref().unwrap_or(Path::new(".")),
         demo,
         cache,
         wheelhouse.as_deref(),
+        integrity,
     ) else {
         eprintln!(
             "Could not read this input. Try adg ui --demo, a supported project directory, or one lock file with a private cache."
@@ -83,6 +95,14 @@ pub fn run(
         eprintln!("Choose a new writable .html path. Existing files are never replaced.");
         return Ok(2);
     };
+    if let Some(d) = decision {
+        println!(
+            "{} · Exit 0 means the snapshot was saved. Use adg check for a policy exit code.",
+            format!("{d:?}").to_uppercase()
+        );
+    } else {
+        println!("Fictional examples only. No project was scanned.");
+    }
     println!(
         "Offline snapshot saved to {file:?}. Delete it after use if it contains private names."
     );

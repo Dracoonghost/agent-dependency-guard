@@ -76,6 +76,15 @@ class AgentFlow(unittest.TestCase):
         evidence(self.cache, f"advisories:{name}==1.0", {})
         return sha
 
+    def test_advisory_guidance_distinguishes_missing_package_content(self):
+        missing = self.request("demo", "1.0.0", "npm")
+        self.assertIn("Package contents were not checked", missing["next_step"])
+        self.assertIn("--cache DIR", missing["next_step"])
+        evidence(self.cache, "advisories:npm:demo==1.0.0", {})
+        present = self.request("demo", "1.0.0", "npm", code=0)
+        self.assertIn("Package contents were not checked", present["next_step"])
+        self.assertNotIn("--cache DIR", present["next_step"])
+
     def test_live_checks_new_coordinates_and_freshness(self):
         sha = self.package()
         self.package("unexpected", "openai/demo.py")

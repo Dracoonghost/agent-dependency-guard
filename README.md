@@ -10,13 +10,58 @@
 </p>
 
 <p align="center">
-  <a href="#try-the-alpha7-cli"><strong>Try alpha.7 from source</strong></a>
+  <a href="#try-adg-offline"><strong>Try ADG offline</strong></a>
+  &nbsp;·&nbsp; <a href="#connect-a-coding-agent">Protect a project</a>
   &nbsp;·&nbsp; <a href="#real-packages-tested-offline">See test results</a>
-  &nbsp;·&nbsp; <a href="https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-review.html">Download the file reviewer</a>
-  &nbsp;·&nbsp; <a href="https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/demo.mp4">Watch 18s demo</a>
+  &nbsp;·&nbsp; <a href="https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/demo.mp4">Watch the alpha.7 demo</a>
 </p>
 
-## Inside the alpha.7 scanner
+## Try ADG offline
+
+**No install required** to [compare dependency files in your browser](#compare-files-in-your-browser). For source, package contents and agent hooks, use the CLI.
+
+**This checkout contains the alpha.8 candidate.** [Published downloads](docs/install.md#prebuilt-downloads) are for alpha.7. To build this checkout on macOS or Linux, use [Rust 1.95+](https://rustup.rs/) and a C compiler. Cargo may download dependencies during the build.
+
+```sh
+cargo install --path . --locked --features mcp
+adg doctor
+adg demo
+```
+
+Expect **ALLOW → BLOCK → ALLOW**. The middle example shows a fictional package claiming a protected Python import. Nothing gets installed by the demo.
+
+### Check your project
+
+From the directory containing your dependency files, run **`adg`** to discover inputs, **`adg check`** to review them or **`adg ui`** for a browser report. Discovery looks at one directory. Choose each service separately in a monorepo.
+
+| Decision | Check exit | What to do |
+|---|---:|---|
+| 🔴 **BLOCK** | 11 | Stop and resolve the blocking finding. |
+| ⚪ **UNKNOWN** | 12 | Follow the missing evidence or coverage instructions. |
+| 🟠 **REVIEW** | 10 | Investigate the flagged behavior. |
+| 🟢 **ALLOW** | 0 | Confirm the checks covered what you expected. |
+
+The strongest decision wins. Invalid input can exit 2. Use `adg check` for automation. **Saving an HTML report can succeed even when a dependency is blocked.** ADG never grants installation permission.
+
+[Check an npm archive or Python wheel](docs/cli.md) · [Read the evidence](docs/cli.md#read-the-assessment) · [Troubleshoot missing results](docs/install.md#when-a-check-is-incomplete)
+
+### Connect a coding agent
+
+**Codex · Claude Code · Kiro · Cursor · Gemini CLI**
+
+In a trusted Git root, choose a client and preview the files before applying.
+
+```sh
+adg sync codex --strict
+adg sync codex --strict --apply
+adg sync codex --strict --verify
+```
+
+The last command checks the generated files and private cache directory without making changes. Restart the client and [verify the hook](docs/agent-setup.md#verify-the-hook-without-installing-anything). To undo this example, run `adg sync codex --strict --remove --apply`. Use `adg sync --git-only --strict` to preview Git protection alone.
+
+Recognized installs and strict pushes stop on **BLOCK**, **UNKNOWN** or **REVIEW**. Other commands and clients can bypass hooks. [Public lookups](docs/cli.md#public-lookups) can share names and versions. An agent may forward results to its model provider. Keep [Mac protections enabled](docs/install.md). The Mac preview lacks Developer ID signing and notarization.
+
+## Inside the scanner
 
 [![12 custom YARA-X rules look for patterns such as credential filenames alongside a webhook address. 33 Rust checks inspect behavior such as late charset validation. Both examples prompt review.](docs/assets/detection.svg)](docs/threat-library.md)
 
@@ -32,51 +77,9 @@ We compared **13 historical npm archives from five projects** without an advisor
 |---|---|
 | [Custom YARA-X rules](tests/test_threat_library.py) · paired, inert examples | **12/12** expected matches · **0/12** control alerts |
 | [Agent install checks](docs/validation.md#agent-checks) · required advisories unavailable | **15/15** requests stopped |
-| [Broader archive replay](docs/validation.md#archive-replay) · npm and Python | **3,089** inputs · 1,467 ALLOW · 824 REVIEW · 798 UNKNOWN |
+| [Broader archive replay](docs/validation.md#archive-replay) · npm and Python | **3,089** inputs · 1,467 ALLOW · 882 REVIEW · 740 UNKNOWN |
 
 We used these examples to develop the rules. [See the test methods and limits](docs/validation.md) before drawing conclusions about new packages.
-
-## Try the alpha.7 CLI
-
-Use a trusted checkout on macOS or Linux with [Rust 1.95+](https://rustup.rs/) and a C compiler. The first build may need network access.
-
-```sh
-cargo install --path . --locked --features mcp
-adg --offline doctor
-adg --offline rules list
-adg demo
-```
-
-[Download the alpha.7 CLI for Mac or Linux](docs/install.md#prebuilt-downloads) or [compare files in your browser](#compare-files-in-your-browser). The CLI includes the embedded rules, agent hooks and Git protection. The Mac preview lacks Apple Developer ID signing and notarization. Keep Mac protections enabled.
-
-### Check your project
-
-| What changed? | Run in a trusted project |
-|---|---|
-| Dependency files and pinned versions | `adg check` or `adg ui` |
-| Python wheel contents | `adg --offline inspect ./package.whl` |
-| npm archive with a trusted digest | [`adg --offline inspect archive.tgz --integrity "$TRUSTED_SRI"`](docs/pre-push.md#inspect-a-file) |
-| Protect outgoing Git changes | [Preview Git protection](docs/pre-push.md) with `adg sync --strict` |
-
-### Connect a coding agent
-
-**Codex · Claude Code · Kiro · Cursor · Gemini CLI**
-
-```sh
-adg sync --strict          # Preview project-local hooks and Git protection
-adg sync --strict --apply  # Apply only after reviewing the proposed changes
-```
-
-Restart your client and [verify the integration](docs/agent-setup.md). MCP lets an agent ask about a package. The shell hook can stop recognized install commands. Strict pre-push checks stop on **REVIEW**, **BLOCK** or **UNKNOWN**. Other shells and clients can bypass hooks.
-
-| Decision | Exit | What to do |
-|---|---:|---|
-| 🟢 **ALLOW** | 0 | Confirm which files and checks the report covered. |
-| 🟠 **REVIEW** | 10 | Inspect the flagged behavior. |
-| 🔴 **BLOCK** | 11 | Resolve the conflict before proceeding. |
-| ⚪ **UNKNOWN** | 12 | Supply missing evidence or inspect unsupported inputs. |
-
-ADG never grants installation permission. Input errors exit with code 2. [Optional public lookups](docs/cli.md#public-lookups) can share package names and versions. An agent client may forward results to its model provider.
 
 ### Compare files in your browser
 

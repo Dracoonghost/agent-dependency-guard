@@ -70,7 +70,7 @@ pub fn parse(filename: &str, data: &[u8]) -> Result<Wheel> {
     let entries = archive::inspect(data, |path, bytes| {
         signals.signature(path, bytes);
         if crate::signals::source(path) {
-            signals.inspect(path, bytes);
+            signals.inspect_wheel(path, bytes);
         }
         Ok(())
     })?;

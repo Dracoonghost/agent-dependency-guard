@@ -24,6 +24,9 @@ pub struct Setup {
     /// Write settings. Without this flag only preview the change.
     #[arg(long)]
     apply: bool,
+    /// Check selected settings and cache directory without writing. Does not test a live client.
+    #[arg(long, conflicts_with_all = ["apply", "remove"])]
+    verify: bool,
     /// Remove unchanged generated files. Repeat the original options.
     #[arg(long)]
     remove: bool,
@@ -258,7 +261,8 @@ pub fn run(
         "private cache must be outside project"
     );
     ensure!(!cache.is_symlink(), "cache symlink");
-    if !setup.remove && cache.try_exists()? {
+    let cache_present = !setup.remove && cache.try_exists()?;
+    if cache_present {
         adg::sources::Sources::new(false, Some(cache.clone()))?;
     }
     let dir = cache.to_str().context("cache")?;
@@ -300,6 +304,8 @@ pub fn run(
     let mut actions = BTreeMap::new();
     for (name, content) in &plan {
         let action = match (state(&root, name, content)?, setup.remove) {
+            ("matches", _) if setup.verify => "matches",
+            ("missing", _) if setup.verify => "missing",
             ("matches", true) => "remove",
             ("matches", false) => "unchanged",
             ("missing", false) => "create",
@@ -309,6 +315,11 @@ pub fn run(
         actions.insert(*name, action);
     }
     let conflict = actions.values().any(|s| *s == "conflict");
+    // Verification only describes the selected generated files and the cache directory.
+    let verified = setup.verify
+        && cache_present
+        && !actions.is_empty()
+        && actions.values().all(|s| *s == "matches");
     if setup.apply && !conflict {
         if !setup.remove {
             if !cache.try_exists()? {
@@ -347,12 +358,14 @@ pub fn run(
         }
     }
     if as_json {
-        println!(
-            "{}",
-            json!({"clients":clients,"files":actions,"applied":setup.apply&&!conflict,
+        let mut result = json!({"clients":clients,"files":actions,"applied":setup.apply&&!conflict,
             "conflict":conflict,"hold":setup.hold,"cache":dir,"network":false,"install_authorized":false,
-            "git":use_git,"strict":setup.strict,"executable":exe,"policy":policy,"project":root,"configuration":plan})
-        );
+            "git":use_git,"strict":setup.strict,"executable":exe,"policy":policy,"project":root,"configuration":plan});
+        if setup.verify {
+            result["settings_verified"] = verified.into();
+            result["cache_present"] = cache_present.into();
+        }
+        println!("{result}");
     } else {
         println!(
             "ADG · {} · project settings · {}",
@@ -363,6 +376,8 @@ pub fn run(
             },
             if conflict {
                 "conflict"
+            } else if setup.verify {
+                if verified { "verified" } else { "incomplete" }
             } else if setup.apply {
                 "applied"
             } else {
@@ -378,29 +393,76 @@ pub fn run(
             println!(
                 "  Git      {}",
                 if setup.strict {
-                    "strict"
+                    "strict · stop BLOCK, REVIEW and UNKNOWN"
                 } else {
                     "stop BLOCK, warn on REVIEW or UNKNOWN"
                 }
             );
         }
+        if !clients.is_empty() {
+            println!(
+                "  Agents   {}",
+                if setup.hold {
+                    "hold every recognized direct install, even ALLOW"
+                } else {
+                    "stop recognized installs on BLOCK, REVIEW or UNKNOWN"
+                }
+            );
+        }
+        let changes = actions.values().any(|s| matches!(*s, "create" | "remove"));
         for (path, action) in actions {
             println!("  {action:10} {path}")
         }
         if conflict {
             eprintln!(
-                "No files changed. Keep your settings and merge only the ADG entries shown by --json manually."
+                "No files changed. Keep your settings. Preview again without --apply and add --json to compare the expected entries."
             );
+        } else if setup.verify {
+            if verified {
+                println!(
+                    "Selected settings match and the private cache directory exists. Evidence freshness and live hook execution were not tested."
+                );
+            } else {
+                if !cache_present {
+                    eprintln!("Private cache directory missing.");
+                }
+                eprintln!("No files changed. Repeat without --verify to preview setup.");
+            }
         } else if !setup.apply {
-            println!("Repeat with --apply to make the listed changes.");
-        } else if !setup.remove && !clients.is_empty() {
+            let creates_cache = !setup.remove && !cache_present;
+            if changes || creates_cache {
+                println!(
+                    "Preview only. Verify paths and trust the project before repeating with --apply."
+                );
+                if creates_cache {
+                    println!(
+                        "Applying also creates the private cache. An empty cache cannot satisfy required advisory checks."
+                    );
+                }
+            } else if setup.remove {
+                println!("No matching files to remove.");
+            } else {
+                println!("All listed files already match. No changes needed.");
+            }
+        } else if setup.remove {
+            println!("Cache and directories preserved. Restart any affected clients.");
+        } else {
+            if !clients.is_empty() {
+                println!(
+                    "Restart the client and review its MCP and hook trust prompts. Keep these machine-specific settings local."
+                );
+                println!(
+                    "Test with a check_dependency request. Missing evidence stops recognized installs."
+                );
+            }
             println!(
-                "Restart the client and review its MCP and hook trust prompts. Keep these machine-specific settings local."
-            );
-            println!(
-                "Offline evidence directory: {dir}. Missing evidence stops recognized installs."
+                "Repeat with --verify in place of --apply to check the selected files. To undo, repeat the original options with --remove --apply."
             );
         }
     }
-    Ok(if conflict { 2 } else { 0 })
+    Ok(if conflict || (setup.verify && !verified) {
+        2
+    } else {
+        0
+    })
 }

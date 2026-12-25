@@ -67,7 +67,7 @@ pub fn run(
         }
         if cache_state == "disabled" && p.require_advisories {
             println!(
-                "Offline checks need fresh cached advisories. Missing evidence returns UNKNOWN unless blocked."
+                "Version checks need fresh cached advisories. Missing required evidence returns UNKNOWN unless blocked."
             );
         }
         println!("MCP support compiled in: {}", cfg!(feature = "mcp"));
@@ -78,7 +78,14 @@ pub fn run(
             );
         }
         match demo {
-            Some(true) => println!("PASS   Offline demo and temporary storage"),
+            Some(true) => {
+                println!("PASS   Offline demo and temporary storage");
+                if ok {
+                    println!(
+                        "Try adg demo for an example or run adg in your project to discover inputs."
+                    );
+                }
+            }
             Some(false) => println!("FAIL   Check temporary directory access and run adg demo."),
             None => println!("Run adg doctor to test the scanner."),
         }

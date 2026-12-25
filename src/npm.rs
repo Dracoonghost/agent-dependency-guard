@@ -540,8 +540,37 @@ pub fn package(scan: &mut Scan, bytes: &[u8], integrity: Option<&str>) -> Option
     }
     match tarball(scan, bytes) {
         Ok(identity) => identity,
-        Err(_) => {
-            scan.gap("npm tarball", "package.unsupported-or-limit");
+        Err(error) => {
+            // Never expose a parser error, entry name or package-supplied text.
+            let reason = match error.downcast_ref::<&'static str>().copied() {
+                Some("expanded size") => "Archive exceeds the 16 MiB expansion limit.",
+                Some("package limit") => "Archive member count or inspection time limit.",
+                Some("dependency name") => "Manifest contains an unsupported dependency name.",
+                Some("entry type" | "unexpected link or privileged mode") => {
+                    "Unsupported archive entry type, link or privileged mode."
+                }
+                Some(
+                    "package path"
+                    | "mixed roots"
+                    | "package root"
+                    | "ambiguous package root"
+                    | "file/directory conflict",
+                ) => "Unsupported archive path, root or destination collision.",
+                Some("unsupported type package member" | "type package name") => {
+                    "Unsupported type package layout, permissions or identity."
+                }
+                Some("expansion" | "nonzero tar padding" | "incomplete tar") => {
+                    "Incomplete archive, missing manifest or invalid stream boundaries."
+                }
+                _ => "Archive or package metadata could not be fully inspected.",
+            };
+            scan.add(
+                Decision::Unknown,
+                "package.unsupported-or-limit",
+                "npm tarball",
+                reason,
+                "Check the archive structure, limits and package metadata independently.",
+            );
             None
         }
     }
@@ -550,8 +579,6 @@ pub fn package(scan: &mut Scan, bytes: &[u8], integrity: Option<&str>) -> Option
 // Read one gzip stream and a narrow tar subset. No extraction, links, sparse
 // files, extension headers, trailing streams or filesystem path resolution.
 fn tarball(scan: &mut Scan, bytes: &[u8]) -> Result<Option<(String, String)>> {
-    let mut identity = None;
-    let mut bun_setup = false;
     let start = Instant::now();
     let mut gzip = flate2::bufread::GzDecoder::new(bytes);
     let mut plain = Vec::new();
@@ -568,7 +595,34 @@ fn tarball(scan: &mut Scan, bytes: &[u8]) -> Result<Option<(String, String)>> {
             "expansion"
         );
     }
-    let mut archive = tar::Archive::new(plain.as_slice());
+    // Collect evidence from the bounded prefix even if it ends mid-entry.
+    let mut sources = Vec::new();
+    let result = read_tar(scan, &plain, oversized, start, &mut sources);
+    // Spend only the remaining archive budget on *complete* prefix sources.
+    // Running this last keeps manifest and signature evidence first. No
+    // partial member, partial identity or successful decision can escape.
+    for (path, data) in sources {
+        if start.elapsed() >= Duration::from_secs(10) {
+            break;
+        }
+        if !payload::inspect(scan, &path, data) {
+            payload::source(scan, &path, data);
+        }
+    }
+    ensure!(!oversized, "expanded size");
+    result
+}
+
+fn read_tar<'a>(
+    scan: &mut Scan,
+    plain: &'a [u8],
+    oversized: bool,
+    start: Instant,
+    sources: &mut Vec<(String, &'a [u8])>,
+) -> Result<Option<(String, String)>> {
+    let mut identity = None;
+    let mut bun_setup = false;
+    let mut archive = tar::Archive::new(plain);
     let mut seen = BTreeSet::new();
     let mut files = BTreeSet::new();
     let mut root = false;
@@ -613,7 +667,7 @@ fn tarball(scan: &mut Scan, bytes: &[u8]) -> Result<Option<(String, String)>> {
         // directory. Bind it to the root manifest before accepting the archive.
         let (top, member) = path.split_once('/').unwrap_or((path, ""));
         ensure!(
-            npm_name(top) && (ty.is_dir() || !member.is_empty()),
+            !top.is_empty() && (ty.is_dir() || !member.is_empty()),
             "package root"
         );
         ensure!(
@@ -621,6 +675,20 @@ fn tarball(scan: &mut Scan, bytes: &[u8]) -> Result<Option<(String, String)>> {
             "mixed roots"
         );
         let legacy = top != "package";
+        let (type_name, series) = match top.split_once(" v") {
+            Some((name, version)) => {
+                ensure!(
+                    name.len() <= 214 - "@types/".len()
+                        && !name.ends_with('.')
+                        && version.split('.').count() == 2
+                        && adg::wheel::valid_version(version),
+                    "package root"
+                );
+                (name, Some(version))
+            }
+            None => (top, None),
+        };
+        ensure!(npm_name(type_name), "package root");
         ensure!(
             !path.is_empty()
                 && !path.contains(['\\', ':'])
@@ -632,7 +700,7 @@ fn tarball(scan: &mut Scan, bytes: &[u8]) -> Result<Option<(String, String)>> {
             "package path"
         );
         let offset = entry.raw_file_position() as usize;
-        ensure!(entry.size() <= max, "member size");
+        ensure!(entry.size() <= plain.len() as u64, "member size");
         let finish = offset + entry.size() as usize;
         end = finish.next_multiple_of(512);
         let data = plain.get(offset..finish).context("member")?;
@@ -711,12 +779,19 @@ fn tarball(scan: &mut Scan, bytes: &[u8]) -> Result<Option<(String, String)>> {
             let doc = object(data)?;
             if legacy {
                 ensure!(
-                    doc["name"] == format!("@types/{top}")
-                        && doc["version"].as_str().is_some_and(release),
+                    doc["name"] == format!("@types/{type_name}")
+                        && doc["version"].as_str().is_some_and(|v| release(v)
+                            && series.is_none_or(|s| adg::wheel::valid_version(v)
+                                && v.rsplit_once('.').is_some_and(|(prefix, _)| prefix == s))),
                     "type package name"
                 );
             }
             manifest(scan, path, &doc, &Value::Null)?;
+            if series.is_some() {
+                scan.add(Decision::Review, "npm.versioned-type-root", path,
+                    "Versioned type declaration directory matches the manifest name and major.minor version.",
+                    "Verify the upstream type declarations and the package version they describe.");
+            }
             if member == "package.json" {
                 root = true;
                 if let (Some(n), Some(v)) = (doc["name"].as_str(), doc["version"].as_str())
@@ -735,7 +810,11 @@ fn tarball(scan: &mut Scan, bytes: &[u8]) -> Result<Option<(String, String)>> {
             if !oversized {
                 payload::inspect(scan, path, data);
             }
-        } else if oversized || payload::inspect(scan, path, data) {
+        } else if oversized {
+            if adg::signals::source(path) {
+                sources.push((path.to_owned(), data));
+            }
+        } else if payload::inspect(scan, path, data) {
             continue;
         } else if dollar_source {
             scan.add(
@@ -745,9 +824,9 @@ fn tarball(scan: &mut Scan, bytes: &[u8]) -> Result<Option<(String, String)>> {
                 "JavaScript filename contains a literal dollar sign. Location identified by the path digest.",
                 REVIEW,
             );
-            scan.inspect_npm(path, data);
+            payload::source(scan, path, data);
         } else if adg::signals::source(path) {
-            scan.inspect_npm(path, data);
+            payload::source(scan, path, data);
         } else if data.starts_with(b"#!") {
             // Parse an extensionless Node CLI as JavaScript. A launch line
             // for another interpreter, even on a data file, remains a gap.
@@ -855,7 +934,7 @@ fn tarball(scan: &mut Scan, bytes: &[u8]) -> Result<Option<(String, String)>> {
         );
     }
     ensure!(
-        !oversized && root && end + 1024 <= plain.len() && plain[end..].iter().all(|b| *b == 0),
+        root && end + 1024 <= plain.len() && plain[end..].iter().all(|b| *b == 0),
         "incomplete tar"
     );
     if bun_setup

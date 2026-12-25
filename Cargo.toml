@@ -1,6 +1,6 @@
 [package]
 name = "agent-dependency-guard"
-version = "0.2.0-alpha.7"
+version = "0.2.0-alpha.8"
 edition = "2024"
 rust-version = "1.95"
 license = "Apache-2.0"
@@ -63,3 +63,8 @@ debug = 0
 # Keep repeated executable digest checks affordable in staging tests.
 [profile.dev.package.sha2]
 opt-level = 3
+
+# Keep parser work inside the same wall-clock limits in development.
+# This also optimizes the C runtime built by tree-sitter's build script.
+[profile.dev.package.tree-sitter]
+opt-level = 2

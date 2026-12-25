@@ -6,6 +6,82 @@ use adg::{Decision, digest, signals::Scan};
 use frames::{Frames, limits};
 use std::collections::BTreeSet;
 
+// A quoted base64 module is evidence even if the surrounding source is
+// too large or complex to parse. Do not assume that the module is used.
+// No concatenation, evaluation, recursive decoding or execution.
+pub(super) fn source(scan: &mut Scan, path: &str, data: &[u8]) {
+    scan.inspect_npm(path, data);
+    if data.len() > 512 * 1024
+        && matches!(
+            path.rsplit_once('.'),
+            Some((_, "js" | "mjs" | "cjs" | "ts" | "mts" | "cts"))
+        )
+    {
+        embedded_wasm(scan, path, data);
+    }
+}
+
+fn embedded_wasm(scan: &mut Scan, path: &str, data: &[u8]) {
+    use base64::{
+        Engine,
+        engine::general_purpose::{STANDARD, STANDARD_NO_PAD},
+    };
+    const PREFIX: &[u8] = b"AGFzbQEAAA";
+    const MAX_ENCODED: usize = 2 * 1024 * 1024;
+    let mut found = 0;
+    let mut offset = 0;
+    // Disjoint spans. The archive itself is limited to 16 MiB expanded.
+    while let Some(next) = data[offset..].iter().position(|&b| b == b'A') {
+        let at = offset + next;
+        offset = at + 1;
+        if !data[at..].starts_with(PREFIX) {
+            continue;
+        }
+        let before = &data[..at];
+        let before = before
+            .strip_suffix(b"data:application/octet-stream;base64,")
+            .or_else(|| before.strip_suffix(b"data:application/wasm;base64,"))
+            .unwrap_or(before);
+        let Some(&quote @ (b'\'' | b'"' | b'`')) = before.last() else {
+            continue;
+        };
+        found += 1;
+        if found > 4 {
+            scan.gap(path, "npm.embedded-wasm-limit");
+            return;
+        }
+        let span = &data[at..];
+        let end = span
+            .iter()
+            .take(MAX_ENCODED + 1)
+            .position(|&b| !(b.is_ascii_alphanumeric() || b"+/=".contains(&b)));
+        let Some(end) = end.filter(|&i| span[i] == quote) else {
+            scan.add(
+                Decision::Unknown,
+                "npm.embedded-wasm-incomplete",
+                path,
+                "Possible embedded WebAssembly has an incomplete or oversized encoding.",
+                "Inspect the original module and its host separately.",
+            );
+            continue;
+        };
+        offset = at + end + 1;
+        let encoded = &span[..end];
+        let engine = if encoded.ends_with(b"=") {
+            STANDARD
+        } else {
+            STANDARD_NO_PAD
+        };
+        let location = format!("{path} [base64 at byte {at}]");
+        match engine.decode(encoded) {
+            Ok(module) if module.starts_with(b"\0asm\x01\0\0\0") => {
+                inspect(scan, &location, &module);
+            }
+            _ => scan.gap(&location, "npm.embedded-wasm-incomplete"),
+        }
+    }
+}
+
 pub(super) fn inspect(scan: &mut Scan, path: &str, data: &[u8]) -> bool {
     let (rule, description) = if data.starts_with(b"\0asm") {
         let detail = match wasm_imports(data) {

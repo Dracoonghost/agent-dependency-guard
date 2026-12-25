@@ -13,7 +13,7 @@ use std::{
 pub struct Summary {
     schema_version: u8,
     scope: &'static str,
-    decision: Decision,
+    pub decision: Decision,
     network: bool,
     install_authorized: bool,
     pub items: Vec<Value>,
@@ -251,18 +251,95 @@ pub fn display_assessment(row: &Value) {
     }
 }
 
-fn next_step(row: &Value) -> String {
+// Guidance is descriptive only. Use fixed examples, never a command built from untrusted input.
+pub(crate) fn next_step(row: &Value) -> String {
     let file = row["manifest"].as_str().unwrap_or("");
-    match (row["decision"].as_str(), row["scope"].as_str()) {
-        (Some("BLOCK"), _) => "Stop and resolve the blocking finding before continuing.".into(),
-        (_, Some("unsupported input")) => "Use a regular file with a supported format. Check the lock version, sources and permissions.".into(),
-        (Some("UNKNOWN"), Some("advisories-only")) => format!("Check cached OSV evidence with adg audit {file} --cache DIR. Use --public only after verifying every name and version is public."),
-        (_, Some("static-indicators-only")) => "Review the indicated code paths. Check locked versions and advisory evidence separately.".into(),
-        (_, Some("npm-metadata-and-advisories")) => "Verify registry, integrity and actual lifecycle commands. Refresh missing advisory evidence from a trusted source.".into(),
-        (_, Some("advisories-only")) => "Only listed versions were checked against advisory data. Review the actual packages separately.".into(),
-        _ if project::FILES.contains(&file) && row["wheels"] == 0 => format!("Use exact pins and run adg check {file} --wheelhouse DIR with matching local pure wheels to check import ownership."),
-        (Some("UNKNOWN"), _) => "Check the findings and supply fresh evidence from a private cache with --cache DIR.".into(),
-        _ => "Review the reported scope before continuing. A scan cannot authorize installation.".into(),
+    let scope = row["scope"].as_str().unwrap_or("");
+    let a = &row["assessment"];
+    let has = |rule: &str| {
+        row["findings"]
+            .as_array()
+            .is_some_and(|fs| fs.iter().any(|f| f["rule"] == rule))
+    };
+    let mut steps = vec![];
+    if row["decision"] == "BLOCK" {
+        steps.push("Stop. Resolve the blocking finding before continuing. Verify any suggested replacement independently.".to_owned());
+    } else if row["decision"] == "UNKNOWN" {
+        steps.push("Evidence is incomplete. Keep this request on hold.".to_owned());
+    } else if row["decision"] == "REVIEW" {
+        steps
+            .push("Ask the developer to review the flagged behavior before proceeding.".to_owned());
+    } else if row["decision"] == "ALLOW" {
+        steps.push(
+            "The checks in this scope passed. Installation requires separate permission.".into(),
+        );
+    } else {
+        return "Stop. The decision could not be verified.".into();
+    }
+    if row["decision"] == "UNKNOWN" && a["local_review"] == true {
+        steps.push("Also review the local findings before proceeding.".into());
+    }
+    if a["findings_truncated"] == true {
+        steps.push("Findings were truncated. Review smaller inputs separately.".into());
+    }
+    if scope == "unsupported input" {
+        steps.push(
+            "Check the format and permissions. Select a supported regular file directly.".into(),
+        );
+    } else if has("npm.no-trusted-tarball-binding") {
+        steps.push("The archive was left unopened. Retry with --integrity and an independently trusted SRI digest.".into());
+    } else if has("npm.invalid-cache-binding") {
+        steps.push("Reverify the archive identity and integrity independently before rebuilding its cache entry.".into());
+    } else if has("request.wheel") {
+        steps.push(
+            "Provide a verified pure wheel and its evidence in the trusted private cache.".into(),
+        );
+    } else if project::FILES.contains(&file) && row["wheels"] == 0 {
+        steps.push(format!("Use exact pins and run adg check {file} --wheelhouse DIR with matching local pure wheels to check import ownership."));
+    } else if a["local_incomplete"] == true || a["signatures"]["incomplete"] == true {
+        steps.push("Local inspection is incomplete. Check the affected files and limits. Advisory data cannot fill this gap.".into());
+    } else if scope == "static-indicators-only" {
+        steps.push(if file == "package.json" {
+            "Only the manifest was inspected. Check the lockfile and verified dependency archives separately."
+        } else {
+            "Only local indicators were checked. Check locked versions and advisories separately."
+        }.into());
+    } else if scope == "npm-metadata-and-advisories" {
+        steps.push(
+            "Verify the registry, integrity and lifecycle commands in the actual packages.".into(),
+        );
+    } else if scope == "advisories-only" {
+        steps.push(if row["ecosystem"] == "npm" && row.get("name").is_some() {
+            "Package contents were not checked. Ask the cache owner to verify the archive and its SRI before using adg cache-npm."
+        } else {
+            "Only version advisories were requested. Review the actual packages separately."
+        }.into());
+    }
+    if a["advisory_decision"] == "UNKNOWN" {
+        let action = if a["advisories"] == "STALE" {
+            "Refresh expired advisory evidence"
+        } else {
+            "Supply fresh advisory evidence"
+        };
+        if scope == "advisories-only" && workspace::LOCKS.iter().any(|(f, _)| *f == file) {
+            steps.push(format!(
+                "{action} in a trusted private cache and rerun adg audit {file} --cache DIR."
+            ));
+        } else {
+            steps.push(format!(
+                "{action} in a trusted private cache and retry with --cache DIR."
+            ));
+        }
+    }
+    steps.join(" ")
+}
+
+fn priority(row: &Value) -> u8 {
+    match row["decision"].as_str() {
+        Some("BLOCK") => 0,
+        Some("UNKNOWN") => 1,
+        Some("REVIEW") => 2,
+        _ => 3,
     }
 }
 
@@ -359,17 +436,30 @@ pub fn run(
         );
         if result.reports.is_empty() {
             println!(
-                "No supported inputs in this directory. Use adg init for discovery or specify a lockfile or wheel."
+                "No supported inputs in this directory. Try adg demo or use adg check PATH with a service directory, lockfile or source file."
             );
         }
-        for r in &result.reports {
+        let mut reports = result.reports.iter().collect::<Vec<_>>();
+        reports.sort_by_key(|r| priority(r));
+        if reports.len() > 1 {
+            let count = |d: &str| reports.iter().filter(|r| r["decision"] == d).count();
+            println!(
+                "  {} BLOCK · {} UNKNOWN · {} REVIEW · {} ALLOW",
+                count("BLOCK"),
+                count("UNKNOWN"),
+                count("REVIEW"),
+                count("ALLOW")
+            );
+        }
+        for r in reports {
             let field = |k: &str| r[k].as_str().unwrap_or("");
             let count = r["versions"].as_array().context("inventory")?.len();
             println!(
-                "\n{}  {} · {} · {count} entries",
+                "\n{}  {} · {} · {count} {}",
                 field("decision"),
                 field("manifest"),
-                field("scope")
+                field("scope"),
+                if count == 1 { "entry" } else { "entries" }
             );
             display_assessment(r);
             let mut fs = r["findings"]
@@ -377,11 +467,17 @@ pub fn run(
                 .context("findings")?
                 .iter()
                 .collect::<Vec<_>>();
-            fs.sort_by_key(|f| match f["decision"].as_str() {
-                Some("BLOCK") => 0,
-                Some("REVIEW") => 1,
-                _ => 2,
-            });
+            fs.sort_by_key(|f| priority(f));
+            // Keep one example of each decision visible even in a long list of cache misses.
+            if fs.len() > 6 {
+                let mut shown = 0;
+                for rank in 0..3 {
+                    if let Some(offset) = fs[shown..].iter().position(|f| priority(f) == rank) {
+                        fs[shown..=shown + offset].rotate_right(1);
+                        shown += 1;
+                    }
+                }
+            }
             for f in fs.iter().take(6) {
                 let get = |k: &str| f[k].as_str().unwrap_or("");
                 println!(
@@ -399,7 +495,7 @@ pub fn run(
                     fs.len() - 6
                 );
             }
-            println!("  {}", field("next_step"));
+            println!("  Next  {}", field("next_step"));
         }
     }
     Ok(result.decision.code())

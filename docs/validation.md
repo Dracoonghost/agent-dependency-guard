@@ -37,7 +37,7 @@ We replayed the 13 archives above plus body-parser 2.3.0 and 2.4.0 as exact npm 
 
 ## Archive replay
 
-The local regression set contained 2,848 npm archives and 241 Python inputs, including 202 wheels rebuilt from cached file inventories and 39 original wheels. We used the same input digests for each run. The totals were 1,467 ALLOW, 824 REVIEW and 798 UNKNOWN. Of the incomplete results, 557 were npm and 241 were Python. The sample comes from available caches and includes unlabeled inputs. It cannot estimate the prevalence of malicious packages or real-world accuracy.
+The local regression set contained 2,848 npm archives and 241 Python inputs, including 202 wheels rebuilt from cached file inventories and 39 original wheels. We used the same input digests for each run. Alpha.7 recorded 1,467 ALLOW, 824 REVIEW and 798 UNKNOWN. The alpha.8 candidate recorded **1,467 ALLOW, 882 REVIEW and 740 UNKNOWN** across the same inputs, including 499 incomplete npm archives and 241 incomplete Python inputs. Improvements in bounded source inspection moved 58 inputs to REVIEW. No extra inputs received ALLOW. The sample comes from available caches and includes unlabeled inputs. It cannot estimate the prevalence of malicious packages or real-world accuracy.
 
 ## Earlier alpha.6 checks
 
