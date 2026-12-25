@@ -13,14 +13,14 @@
   <a href="#try-adg-offline"><strong>Try ADG offline</strong></a>
   &nbsp;·&nbsp; <a href="#connect-a-coding-agent">Protect a project</a>
   &nbsp;·&nbsp; <a href="#real-packages-tested-offline">See test results</a>
-  &nbsp;·&nbsp; <a href="https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/demo.mp4">Watch the alpha.7 demo</a>
+  &nbsp;·&nbsp; <a href="https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.8/demo.mp4">Watch the demo</a>
 </p>
 
 ## Try ADG offline
 
 **No install required** to [compare dependency files in your browser](#compare-files-in-your-browser). For source, package contents and agent hooks, use the CLI.
 
-**This checkout contains the alpha.8 candidate.** [Published downloads](docs/install.md#prebuilt-downloads) are for alpha.7. To build this checkout on macOS or Linux, use [Rust 1.95+](https://rustup.rs/) and a C compiler. Cargo may download dependencies during the build.
+**[Download alpha.8](https://github.com/Dracoonghost/agent-dependency-guard/releases/tag/v0.2.0-alpha.8)** for Apple silicon or Linux x64 and [verify the ZIP](docs/install.md#verify-and-install). To build this checkout on macOS or Linux, use [Rust 1.95+](https://rustup.rs/) and a C compiler. Cargo may download dependencies during the build.
 
 ```sh
 cargo install --path . --locked --features mcp
@@ -83,12 +83,12 @@ We used these examples to develop the rules. [See the test methods and limits](d
 
 ### Compare files in your browser
 
-Save [adg-review.html](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-review.html), open it locally, drop in a [supported dependency file](docs/coverage.md#standalone-browser-review) and choose **Add previous version**. The page compares six file formats. Use the CLI for package contents and advisories.
+Save [adg-review.html](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.8/adg-review.html), open it locally, drop in a [supported dependency file](docs/coverage.md#standalone-browser-review) and choose **Add previous version**. The page compares six file formats. Use the CLI for package contents and advisories.
 
 <details>
 <summary><strong>See how a Python package can claim another package’s import</strong></summary>
 
-The [offline demo](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-demo.html) uses fictional packages. Both hashes match. The [example policy](examples/demo.toml) reserves the import for one provider.
+The [offline demo](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.8/adg-demo.html) uses fictional packages. Both hashes match. The [example policy](examples/demo.toml) reserves the import for one provider.
 
 ![The expected owner demo-sdk passes. A second package adding a file under demo_sdk triggers BLOCK.](docs/assets/ownership.svg)
 

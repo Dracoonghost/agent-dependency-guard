@@ -1,6 +1,6 @@
 # ADG threat detection library
 
-The alpha.7 CLI embeds library **1.4.0**. Run these commands with no network or advisory cache.
+The alpha.8 CLI embeds library **1.4.0**. Run these commands with no network or advisory cache.
 
 ```sh
 adg --offline rules list

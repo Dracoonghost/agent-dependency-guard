@@ -1,4 +1,4 @@
-# Candidate dependency inventory
+# Alpha.8 dependency inventory
 
 Generated from locked, offline, all-feature Cargo metadata for macOS arm64. Registry checksums are in Cargo.lock. This inventory does not constitute an advisory, license, native code or build script audit. The CLI bundle excludes staging. With the target dependencies cached, `sh packaging/build-preview.sh` builds the CLI and `sh packaging/bundle.sh` assembles the preview. The latter requires Python 3.11 or newer to verify registry archive checksums and collect notices. Inspect THIRD-PARTY-NOTICES.txt for missing attributions before distribution.
 
@@ -6,7 +6,7 @@ Generated from locked, offline, all-feature Cargo metadata for macOS arm64. Regi
 |---|---|---|---|---|---|
 | addr2line | 0.26.1 | 1.88 | Apache-2.0 OR MIT | False | std |
 | adler2 | 2.0.1 | ? | 0BSD OR MIT OR Apache-2.0 | False |  |
-| agent-dependency-guard | 0.2.0-alpha.7 | 1.95 | Apache-2.0 | False | default, managed, mcp, staging |
+| agent-dependency-guard | 0.2.0-alpha.8 | 1.95 | Apache-2.0 | False | default, managed, mcp, staging |
 | aho-corasick | 1.1.5 | 1.60.0 | Unlicense OR MIT | False | default, perf-literal, std |
 | allocator-api2 | 0.2.22 | 1.63 | MIT OR Apache-2.0 | False | alloc |
 | annotate-snippets | 0.12.18 | 1.88.0 | MIT OR Apache-2.0 | False | default, std |

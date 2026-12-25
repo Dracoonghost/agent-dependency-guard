@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0-alpha.8 · Unreleased
+## 0.2.0-alpha.8 · Guided offline review and setup verification
 
 - Guide the first offline check, show what remains unchecked and explain how to verify or undo agent and Git setup.
 - Check generated hook files and cache setup with `adg setup --verify` or `adg sync --verify`. The read-only check exits 2 on missing or conflicting configuration.

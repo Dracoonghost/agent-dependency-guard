@@ -24,7 +24,7 @@ Run as an unprivileged user with a trusted executable, policy, clock, filesystem
 
 Git protection reads selected tip objects only. A local user can bypass hooks. The default mode continues on ordinary UNKNOWN and REVIEW results. Malformed ref updates and exhausted Git file or byte budgets stop both modes. Use strict mode to stop these outcomes and retain independent CI checks. Review generated files before applying them. Do not publish machine-specific paths or trust prompts.
 
-## Agent checks in alpha.7
+## Agent checks in alpha.8
 
 [Dynamic MCP and hook checks](docs/agent-setup.md) use operator-selected local evidence. Missing evidence stops a recognized request. The shell hook does not parse every possible command, constrain a compromised client, or bind an external package manager to the reviewed bytes. The agent and its tools may be able to edit project settings. Protect the scanner, trusted policy and cache independently. Only use `--public` for intentionally public inputs. A client can forward local MCP responses to a remote model.
 

@@ -103,7 +103,7 @@ Policy keys are schema_version, require_advisories, max_age_seconds, shared, own
 
 ## Live requests and shell hooks
 
-See [agent setup](agent-setup.md) for `adg setup`, `adg hook`, `adg request` and the opt-in `adg serve --live` mode. Live requests reevaluate each exact version using local evidence. Agent integration requires the alpha.7 CLI built with the `mcp` feature.
+See [agent setup](agent-setup.md) for `adg setup`, `adg hook`, `adg request` and the opt-in `adg serve --live` mode. Live requests reevaluate each exact version using local evidence. Agent integration requires the CLI built with the `mcp` feature.
 
 ## Read-only MCP snapshots
 

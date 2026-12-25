@@ -1,8 +1,8 @@
 # Install Agent Dependency Guard
 
-## Alpha.8 source candidate
+## Build alpha.8 from source
 
-Use this reviewed checkout to test the new offline scanner, hook and pre-push features. With Rust 1.95 or newer and a C compiler, run these commands from the source root.
+Use the [alpha.8 source ZIP](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.8/adg-0.2.0-alpha.8-source.zip) or the tagged checkout. With Rust 1.95 or newer and a C compiler, run these commands from the source root.
 
 ```sh
 cargo install --path . --locked --features mcp
@@ -13,7 +13,7 @@ adg --offline rules list
 
 Check for `0.2.0-alpha.8` and threat library `1.4.0`. Building may require a download of locked crates. Add `--offline` to the Cargo command when all dependencies are cached. See [agent setup](agent-setup.md) and [pre-push protection](pre-push.md). The CLI does not change system security settings.
 
-Run `adg demo` first. Expect ALLOW, BLOCK and ALLOW for three fictional Python examples. Run `adg` in one of your projects to discover supported inputs. The following downloads and Git tag refer to the published alpha.7 preview. To test candidate changes, use the source build above.
+Run `adg demo` first. Expect ALLOW, BLOCK and ALLOW for three fictional Python examples. Run `adg` in one of your projects to discover supported inputs.
 
 ## When a check is incomplete
 
@@ -31,17 +31,17 @@ NOT CHECKED means the review did not attempt that check. A local ALLOW can coexi
 
 ## No installation required for file comparison
 
-Download [adg-review.html](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-review.html) and open the saved page in a browser. Select one supported dependency file or compare two versions privately. [Coverage](coverage.md#standalone-browser-review) describes the difference between this page and a CLI report.
+Download [adg-review.html](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.8/adg-review.html) and open the saved page in a browser. Select one supported dependency file or compare two versions privately. [Coverage](coverage.md#standalone-browser-review) describes the difference between this page and a CLI report.
 
-## Install the published alpha.7 CLI from Git
+## Install the published alpha.8 CLI from Git
 
 With [Rust and Cargo](https://rustup.rs/) 1.95 or newer, run this in Terminal from any directory. Cargo fetches the public preview and builds ADG on your computer. You need internet access for the first build. No GitHub account, downloaded executable, administrator privileges or archive extraction is required.
 
 ```sh
-cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --tag v0.2.0-alpha.7 --locked --features mcp agent-dependency-guard
+cargo install --git https://github.com/Dracoonghost/agent-dependency-guard.git --tag v0.2.0-alpha.8 --locked --features mcp agent-dependency-guard
 ```
 
-This command selects the v0.2.0-alpha.7 tag. From an existing checkout, use `cargo install --path . --locked --features mcp` instead.
+This command selects the v0.2.0-alpha.8 tag. From an existing checkout, use `cargo install --path . --locked --features mcp` instead.
 
 Run `adg check` in a project directory for the terminal review or `adg ui --demo` for a local example. Run `adg ui` in a project directory for an offline inventory. If Cargo's installation directory is missing from PATH, try `"$HOME/.cargo/bin/adg" ui --demo` with the default Cargo settings. Use `cargo uninstall agent-dependency-guard` to remove the Cargo installation.
 
@@ -49,18 +49,18 @@ Run `adg check` in a project directory for the terminal review or `adg ui --demo
 
 ## Prebuilt downloads
 
-The [v0.2.0-alpha.7 release](https://github.com/Dracoonghost/agent-dependency-guard/releases/tag/v0.2.0-alpha.7) includes a ZIP for each tested platform. GitHub's two **Source code** archives contain the Rust project and require a build. The standalone [interactive demo](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-demo.html) runs locally in a browser and only displays example data.
+The [v0.2.0-alpha.8 release](https://github.com/Dracoonghost/agent-dependency-guard/releases/tag/v0.2.0-alpha.8) includes a ZIP for each tested platform. GitHub's two **Source code** archives contain the Rust project and require a build. The standalone [interactive demo](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.8/adg-demo.html) runs locally in a browser and only displays example data.
 
 | Computer | CLI download |
 |---|---|
-| Apple silicon Mac, tested on macOS 15 | [adg-macOS-ARM64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-macOS-ARM64.zip) |
-| Linux x86-64, built on Ubuntu 22.04 with glibc 2.35 | [adg-Linux-X64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/adg-Linux-X64.zip) |
+| Apple silicon Mac, built and tested locally on macOS 26.6.2 | [adg-macOS-ARM64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.8/adg-macOS-ARM64.zip) |
+| Linux x86-64, built and tested under emulation on Debian 12 | [adg-Linux-X64.zip](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.8/adg-Linux-X64.zip) |
 
 Both include read-only MCP support. Experimental staging is excluded. The Mac executable has no Developer ID signature or notarization. The local Cargo build is the recommended Mac route.
 
 ### Verify and install
 
-Download the ZIP for your platform and [SHA256SUMS](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.7/SHA256SUMS) into the same folder. Open Terminal there. A matching checksum confirms that the bytes match the published file. It cannot authenticate the publisher.
+Download the ZIP for your platform and [SHA256SUMS](https://github.com/Dracoonghost/agent-dependency-guard/releases/download/v0.2.0-alpha.8/SHA256SUMS) into the same folder. Open Terminal there. A matching checksum confirms that the bytes match the published file. It cannot authenticate the publisher.
 
 On Apple silicon, run the following.
 
@@ -88,11 +88,11 @@ Run `"$HOME/.local/bin/adg" ui` in your project. To uninstall, remove only the c
 
 ### Test an unreleased build
 
-From a trusted Git checkout with an authenticated GitHub CLI, `sh packaging/install-preview.sh` selects the successful upstream Check push run for the exact commit, downloads the matching build, compares the executable with the build log and uses your checkout's installer. GitHub Actions artifacts expire after 14 days. This optional route is separate from the versioned release downloads.
+From a trusted Git checkout with an authenticated GitHub CLI, `sh packaging/install-preview.sh` selects the successful upstream Check push run for the exact commit, downloads the matching build, compares the executable with the build log and uses your checkout's installer. GitHub Actions artifacts expire after 14 days. Alpha.8 was built locally without hosted CI. Use the versioned downloads above for this release.
 
 ## Browser reports
 
-`adg ui` in the candidate keeps the overall decision visible above each input. Use **Next issue** to move among inputs that need attention, then filter by rule or evidence. **Print view** prints the selected input and current filters. Demo examples stay separate from your project.
+`adg ui` keeps the overall decision visible above each input. Use **Next issue** to move among inputs that need attention, then filter by rule or evidence. **Print view** prints the selected input and current filters. Demo examples stay separate from your project.
 
 The report uses the built-in policy, reads compatible files from one directory and shows each input separately. Choose a specific path with `adg ui Cargo.lock`, `adg ui requirements.txt` or `adg ui review.json`. Use `--cache DIR` for previously collected evidence. Network lookups are disabled. UNKNOWN means evidence is incomplete.
 
