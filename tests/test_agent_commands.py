@@ -3,6 +3,13 @@
 Every command is only passed to the hook as text. Nothing here is executed.
 Groups marked "stop" may never lose a command. Groups marked "pass" list the
 harmless commands that ADG still stops, so the list can only shrink on purpose.
+
+The package groups come from tests/agent_packages.json: the 80 most downloaded
+npm and PyPI packages, 20 invented names and 20 packages that OSV records as
+malicious. Popular packages should pass. They are all still stopped. Invented
+names and malware may never pass. The cache holds the recorded OSV answer for
+every malware case with an exact version, and nothing else. To compare the
+list with the registries and OSV again, run tests/live_packages.py.
 """
 import json
 import os
@@ -11,7 +18,7 @@ import subprocess
 import tempfile
 import unittest
 
-from test_workspace import ADG
+from test_workspace import ADG, ROOT, evidence
 
 ORDINARY = """npm install zod
 npm install -D vitest @types/node
@@ -91,6 +98,30 @@ OTHER_STOPPED = {
     "go install example.org/tool@latest", "cargo install ripgrep", "npm exec foo",
 }
 
+PACKAGES = json.loads((ROOT / "tests/agent_packages.json").read_text())
+
+
+def install(ecosystem, name, version=None):
+    """The plain install an agent types. A version only where OSV names versions."""
+    if ecosystem == "npm":
+        return f"npm install {name}" + (f"@{version}" if version else "")
+    return f"pip install {name}" + (f"=={version}" if version else "")
+
+
+POPULAR = [install(eco, name) for eco, names in PACKAGES["popular"].items() for name in names]
+INVENTED = [install(eco, name) for eco, names in PACKAGES["invented"].items() for name in names]
+MALWARE = [install(m["ecosystem"], m["name"], m["version"]) for m in PACKAGES["malware"]]
+# Malware that is stopped, but not for being malware. This list may only shrink.
+UNNAMED = {
+    # OSV marks every version, so the agent types none and ADG looks nothing up.
+    "npm install plain-crypto-js", "npm install flatmap-stream", "pip install fabrice",
+    # OSV files these as vulnerabilities and gives them no malware id.
+    "npm install event-stream@3.3.6", "npm install coa@2.0.3",
+    "pip install ctx==0.2.2", "pip install ultralytics==8.3.41",
+    # A critical vulnerability comes before the malware record in OSV's answer.
+    "pip install litellm==1.82.7",
+}
+
 
 def project(root):
     """A synced uv project with a local node_modules, written by hand."""
@@ -157,7 +188,8 @@ class Commands(unittest.TestCase):
         self.cache = self.d / "cache"
         self.cache.mkdir(mode=0o700)
 
-    def stopped(self, command, cwd=None):
+    def reason(self, command, cwd=None):
+        """The hook's refusal for one command, or None when the command may run."""
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
                    "tool_input": {"command": command}}
         if cwd is not False:
@@ -169,20 +201,38 @@ class Commands(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         out = json.loads(run.stdout)
         if out == {}:
-            return False
+            return None
         self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
-        return True
+        return out["hookSpecificOutput"]["permissionDecisionReason"]
+
+    def stopped(self, command, cwd=None):
+        return self.reason(command, cwd) is not None
+
+    def named(self, command):
+        return "(advisory.malware)" in (self.reason(command) or "")
 
     def test_score(self):
         project(self.d)
+        self.assertEqual([len(POPULAR), len(INVENTED), len(MALWARE)], [80, 20, 20])
+        self.assertEqual(len(set(POPULAR + INVENTED + MALWARE)), 120)
+        self.assertLessEqual(UNNAMED, set(MALWARE))
+        for m in PACKAGES["malware"]:
+            if m["version"]:
+                registry = "" if m["ecosystem"] == "PyPI" else m["ecosystem"] + ":"
+                evidence(self.cache, f"advisories:{registry}{m['name']}=={m['version']}",
+                         {"vulns": m["vulns"]})
         rows = []
-        for title, commands, expected in [
-            ("ordinary installs stopped for review", ORDINARY, set(ORDINARY)),
-            ("lockfile installs stopped for review", LOCKED, set(LOCKED)),
-            ("harmless commands stopped by mistake", HARMLESS, STILL_STOPPED),
-            ("other routes stopped", OTHER_ROUTES, OTHER_STOPPED),
+        for title, commands, expected, hit in [
+            ("ordinary installs stopped for review", ORDINARY, set(ORDINARY), self.stopped),
+            ("lockfile installs stopped for review", LOCKED, set(LOCKED), self.stopped),
+            ("harmless commands stopped by mistake", HARMLESS, STILL_STOPPED, self.stopped),
+            ("other routes stopped", OTHER_ROUTES, OTHER_STOPPED, self.stopped),
+            ("popular packages stopped for review", POPULAR, set(POPULAR), self.stopped),
+            ("invented names stopped", INVENTED, set(INVENTED), self.stopped),
+            ("known malware stopped", MALWARE, set(MALWARE), self.stopped),
+            ("known malware named as malware", MALWARE, set(MALWARE) - UNNAMED, self.named),
         ]:
-            actual = {c for c in commands if self.stopped(c)}
+            actual = {c for c in commands if hit(c)}
             rows.append(f"{len(actual):>3}/{len(commands):<3} {title}")
             with self.subTest(title):
                 self.assertEqual(actual, expected)
