@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Parse agent shell commands instead of matching words. Let commit messages, searches and printed text mention an installer. Keep the stop for anything ADG cannot parse.
+- Let `npx`, `npm exec --`, `pnpm exec` and `uv run` start tools that are already installed in the project. Stop them when they could download a package.
+- Score the install hook in CI on 67 commands that coding agents run. It now stops 0 of 18 harmless commands, down from 8. It still stops all 27 ordinary and lockfile installs in the list.
+
 ## 0.2.0-alpha.8 · Guided offline review and setup verification
 
 - Guide the first offline check, show what remains unchecked and explain how to verify or undo agent and Git setup.

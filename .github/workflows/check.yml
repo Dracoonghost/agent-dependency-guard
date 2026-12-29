@@ -85,6 +85,7 @@ jobs:
       - run: python3 tests/test_mcp.py
       - run: python3 tests/test_connect.py
       - run: python3 tests/test_agent_flow.py
+      - run: python3 tests/test_agent_commands.py
       - run: python3 tests/test_detection.py
       - run: python3 tests/test_indicator_accuracy.py
       - run: python3 tests/test_phase1.py

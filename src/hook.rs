@@ -1,5 +1,6 @@
 //! Inspect a shell event as bounded data. Never execute, interpolate, log or echo the command.
 use crate::{
+    commands::{self, Verdict},
     connect::Client,
     request::{self, Package},
 };
@@ -10,6 +11,13 @@ use std::{io::Read, path::Path};
 
 const INVALID: &str = "ADG could not verify the install request. Stop and ask the developer to review an exact package and lockfile.";
 const UNRESOLVED: &str = "ADG needs a single exact version. Use check_dependency for the package and ask the developer to review any lockfile, flags, or combined command.";
+
+const RUNNER: &str = "ADG could not confirm that this tool is already installed in the project, so running it could download a package. For an installed Python tool, use uv run --no-sync. Otherwise check the package with check_dependency and ask the developer.";
+
+fn data_cwd(data: &Value) -> Option<&Path> {
+    let path = Path::new(data["cwd"].as_str()?);
+    path.is_absolute().then_some(path)
+}
 
 fn command(client: Client, data: &Value) -> Result<&str> {
     let field = match client {
@@ -115,116 +123,6 @@ fn exact(raw: &str) -> Option<Package> {
     Some(package)
 }
 
-fn installer(raw: &str) -> bool {
-    // A narrowly parsed exact command can defer to client permissions.
-    // Broader recognition only ever requests a stop. Do not expand or run a shell.
-    let text = raw
-        .replace("\\\r\n", "")
-        .replace("\\\n", "")
-        .replace(['\'', '"'], "")
-        .to_ascii_lowercase();
-    let joined = text.replace('\\', "");
-    [text.as_str(), joined.as_str()].into_iter().any(|s| {
-        installer_segment(s)
-            || s.split([';', '|', '&', '\n', '\r', '(', ')', '\u{60}'])
-                .any(installer_segment)
-    })
-}
-
-fn installer_segment(s: &str) -> bool {
-    let mut manager = None;
-    let mut implicit = false;
-    for word in s
-        .split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '-' | '_' | '.'))
-        .filter(|s| !s.is_empty())
-    {
-        let tool = word
-            .strip_suffix(".exe")
-            .or_else(|| word.strip_suffix(".cmd"))
-            .unwrap_or(word);
-        if matches!(tool, "npx" | "pipx" | "uvx" | "bunx") {
-            return true;
-        }
-        if let Some(active) = manager {
-            if matches!(
-                tool,
-                "install"
-                    | "i"
-                    | "in"
-                    | "ci"
-                    | "add"
-                    | "sync"
-                    | "update"
-                    | "upgrade"
-                    | "require"
-                    | "get"
-                    | "restore"
-                    | "download"
-                    | "install-dev"
-                    | "install-test"
-                    | "rebuild"
-                    | "isntall"
-                    | "up"
-                    | "dlx"
-            ) || matches!(
-                (active, tool),
-                (
-                    "npm" | "pnpm" | "bun",
-                    "exec"
-                        | "x"
-                        | "create"
-                        | "clean-install"
-                        | "install-ci-test"
-                        | "it"
-                        | "cit"
-                        | "ins"
-                        | "inst"
-                        | "insta"
-                        | "instal"
-                ) | ("uv", "run" | "--with" | "--with-requirements")
-                    | ("yarn" | "yarnpkg", "create" | "import")
-                    | ("cargo", "fetch")
-                    | ("conda", "create")
-                    | ("deno", "add" | "cache")
-            ) {
-                return true;
-            }
-            if !tool.starts_with('-') || matches!(tool, "--version" | "-v" | "--help" | "-h") {
-                implicit = false
-            }
-        }
-        if matches!(
-            tool,
-            "pip"
-                | "uv"
-                | "npm"
-                | "pnpm"
-                | "yarn"
-                | "yarnpkg"
-                | "bun"
-                | "cargo"
-                | "poetry"
-                | "pipenv"
-                | "go"
-                | "gem"
-                | "bundle"
-                | "bundler"
-                | "composer"
-                | "dotnet"
-                | "nuget"
-                | "pdm"
-                | "conda"
-                | "deno"
-        ) || tool.strip_prefix("pip").is_some_and(|v| {
-            v.starts_with(['2', '3']) && v.bytes().all(|b| b.is_ascii_digit() || b == b'.')
-        }) {
-            manager = Some(tool);
-            implicit = matches!(tool, "yarn" | "yarnpkg" | "pnpm" | "bundle" | "bundler");
-        }
-    }
-    implicit
-}
-
 // Retain the highest-priority reason. A generic package review can arrive
 // before source evidence. Only echo additional IDs from the compiled catalog.
 fn related_source_checks(findings: &Value, primary: &str) -> String {
@@ -268,7 +166,13 @@ fn assess(
     let input: Value = crate::npm::object(&bytes)?;
     let raw = command(client, &input)?;
     let Some(pkg) = exact(raw) else {
-        return Ok(installer(raw).then(|| UNRESOLVED.into()));
+        // Resolve relative commands only against a directory the client named.
+        let cwd = data_cwd(&input);
+        return Ok(match commands::judge(raw, cwd) {
+            Verdict::Pass => None,
+            Verdict::Install => Some(UNRESOLVED.into()),
+            Verdict::Runner => Some(RUNNER.into()),
+        });
     };
     let (decision, result) = request::review(&pkg, policy, cache, false)?;
     if decision == Decision::Allow {

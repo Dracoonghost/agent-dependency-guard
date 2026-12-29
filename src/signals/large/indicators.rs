@@ -116,7 +116,8 @@ impl<'a> Cursor<'a> {
                 quote @ (b'\'' | b'"') => loop {
                     match self.take()? {
                         b'\\' => {
-                            if self.take()? == b'\r' && self.peek() == Some(b'\n') {
+                            let escaped = self.take()?;
+                            if escaped == b'\r' && self.peek() == Some(b'\n') {
                                 self.take()?;
                             }
                         }

@@ -4,7 +4,7 @@ mod archive;
 pub mod assessment;
 pub use assessment::Assessment;
 pub mod lock;
-mod markers;
+pub mod markers;
 pub mod project;
 mod requirements;
 pub mod resolve;

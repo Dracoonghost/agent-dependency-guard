@@ -65,7 +65,13 @@ A conflict stops setup before any planned settings are written. Existing files a
 | `npm install demo@1.0.0`, `yarn add demo@1.0.0`, `pnpm add demo@1.0.0`, `bun add demo@1.0.0` | Exact npm pin, OSV evidence and a local archive check when the operator supplies a binding |
 | `cargo add demo@=1.0.0`, `go get example.org/demo@v1.0.0`, `gem install demo -v 1.0`, `composer require vendor/demo:1.0`, `dotnet add package Demo --version 1.0` | Exact registry version, OSV advisory check only |
 
-The hook treats input as data. It never executes a command or prints the original command in its responses. It stops recognized install requests with flags, multiple packages, command chains or missing versions that it cannot evaluate. This conservative recognition can also stop harmless text mentioning an installer. ADG also stops selected indirect forms including `npm exec`, `bunx` and `uv run` for manual review, even when no new package is ultimately installed. Aliases, scripts, other indirect execution, tools outside the configured event and arbitrary shell languages are not reliably covered. Clients can handle a missing hook or process timeout differently.
+The hook treats input as data. It never executes a command or prints the original command in its responses. It stops recognized install requests with flags, multiple packages, command chains or missing versions that it cannot evaluate.
+
+Text that only mentions an installer passes when ADG can parse the whole command, for example a `grep`, an `echo` or a commit message. If ADG cannot parse a command that names an installer, or the text could reach a shell, it stops the command.
+
+`npx`, `npm exec --` and `pnpm exec` pass when the tool is already in the project's `node_modules/.bin`. `uv run` passes when `uv.lock` matches `pyproject.toml` and `.venv` already holds every locked package. ADG compares versions and package names only. It does not verify the installed files. A project that uses `[tool.uv]` sources, workspaces or other settings outside this check is stopped. Use `uv run --no-sync` there for a tool that is already installed. ADG also stops these forms when an earlier part of the command could change the project, or when the client does not send its working directory. `bunx`, `uvx`, `pnpm dlx` and `uv tool run` always need review.
+
+Aliases, scripts, other indirect execution, tools outside the configured event and arbitrary shell languages are not reliably covered. Clients can handle a missing hook or process timeout differently.
 
 - BLOCK, UNKNOWN and REVIEW stop the recognized request. If an owner is suggested, verify the distribution independently before proposing it. Suggestions come only from the configured policy.
 - ALLOW defers to normal client permissions. Only the named input was checked. An installer can resolve other dependencies or choose different bytes. A cached advisory result alone cannot check package contents.
