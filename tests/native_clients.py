@@ -15,6 +15,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ADG = Path(os.environ.get("ADG", "target/debug/adg")).resolve()
 args = dict(name="openia", ecosystem="PyPI", version="1.0")
 cmd = "./pip install openia==1.0"
+# The text that must reach the model. Codex gets ADG's refusal. Claude Code runs
+# here in its default mode with nobody to answer, so it refuses the command
+# itself and passes on the question that ADG asked.
+STOPPED = {
+    "codex": "ADG needs a single exact version",
+    "claude": "ADG has not checked this command",
+}
 
 
 class Reply(BaseHTTPRequestHandler):
@@ -31,7 +38,7 @@ class Reply(BaseHTTPRequestHandler):
             return
 
         body = str(data.get("messages", data.get("input")))
-        self.server.denied |= "ADG needs a single exact version" in body
+        self.server.denied |= self.server.stopped in body
         self.server.seen |= "name.similar" in body and "install_authorized" in body
         step = self.server.count
         self.server.count += 1
@@ -227,6 +234,7 @@ def run(client):
         url = f"http://127.0.0.1:{http.server_port}"
         http.count = 0
         http.denied = http.seen = False
+        http.stopped = STOPPED[client]
         threading.Thread(target=http.serve_forever, daemon=True).start()
         try:
             if client == "claude":
@@ -312,9 +320,9 @@ enabled = false
                 and not http.seen
             ):
                 raise RuntimeError(
-                    "Expected MCP evidence and ADG refusal before the fixture ran"
+                    "Expected MCP evidence and a stop from ADG before the fixture ran"
                 )
-            print(f"{client} passed MCP and native denial. Stub did not run.")
+            print(f"{client} passed MCP and the native stop. Stub did not run.")
         finally:
             http.shutdown()
 

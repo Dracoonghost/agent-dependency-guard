@@ -45,6 +45,14 @@ printf '%s\n' '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{
 
 Expect a denial asking for an exact version. This feeds text into ADG. Nothing invokes pip. Look for the same decision in the client's hook viewer when reviewing an install request in an isolated project. Check that the client actually loaded both configurations.
 
+Claude Code names its permission mode in each event. Add it to see the question that ADG asks a person in place of that denial.
+
+```sh
+printf '%s\n' '{"hook_event_name":"PreToolUse","tool_name":"Bash","permission_mode":"default","tool_input":{"command":"pip install demo-helper"}}' | adg hook claude
+```
+
+Expect `"permissionDecision":"ask"`. Change the mode to `bypassPermissions`, or remove it, and the answer is `"deny"` again. See [Refuse or ask](#refuse-or-ask).
+
 | Client | MCP file | Hook file and event |
 |---|---|---|
 | Codex | [.codex/config.toml](https://developers.openai.com/codex/mcp/) | [.codex/hooks.json](https://developers.openai.com/codex/hooks/) · PreToolUse for Bash |
@@ -65,7 +73,7 @@ A conflict stops setup before any planned settings are written. Existing files a
 | `npm install demo@1.0.0`, `yarn add demo@1.0.0`, `pnpm add demo@1.0.0`, `bun add demo@1.0.0` | Exact npm pin, OSV evidence and a local archive check when the operator supplies a binding |
 | `cargo add demo@=1.0.0`, `go get example.org/demo@v1.0.0`, `gem install demo -v 1.0`, `composer require vendor/demo:1.0`, `dotnet add package Demo --version 1.0` | Exact registry version, OSV advisory check only |
 
-The hook treats input as data. It never executes a command or prints the original command in its responses. It stops recognized install requests with flags, multiple packages, command chains or missing versions that it cannot evaluate.
+The hook treats input as data. It never executes a command or prints the original command in its responses. It cannot evaluate a recognized install request with flags, multiple packages, command chains or missing versions. It refuses these, or asks a person when [Claude Code can show the question](#refuse-or-ask).
 
 Text that only mentions an installer passes when ADG can parse the whole command, for example a `grep`, an `echo` or a commit message. If ADG cannot parse a command that names an installer, or the text could reach a shell, it stops the command.
 
@@ -73,11 +81,36 @@ Text that only mentions an installer passes when ADG can parse the whole command
 
 Aliases, scripts, other indirect execution, tools outside the configured event and arbitrary shell languages are not reliably covered. Clients can handle a missing hook or process timeout differently.
 
-- BLOCK, UNKNOWN and REVIEW stop the recognized request. If an owner is suggested, verify the distribution independently before proposing it. Suggestions come only from the configured policy.
+- BLOCK and REVIEW refuse the recognized request. If an owner is suggested, verify the distribution independently before proposing it. Suggestions come only from the configured policy.
+- UNKNOWN means the check did not finish. The hook refuses the request, or asks a person when [Claude Code can show the question](#refuse-or-ask).
 - ALLOW defers to normal client permissions. Only the named input was checked. An installer can resolve other dependencies or choose different bytes. A cached advisory result alone cannot check package contents.
 - Use `adg setup codex --hold --apply` on a fresh setup to stop **every recognized direct install**, including ALLOW. A separate operator must review a complete, trusted lock for the [experimental Linux handoff](staging.md#isolated-linux-handoff). There is no direct install override or automatic forwarding of commands to that operator.
 
 The denial message keeps the primary reason and can include up to three other distinct built-in source rule IDs. Check the full request report for all recorded findings and any coverage gaps. The hook does not include source text or matched values.
+
+## Refuse or ask
+
+A refusal goes to the agent with a reason and a next step. A question goes to whoever answers Claude Code's permission prompt. That is normally a person. Claude Code shows the question with ADG's reason, and the command runs only on a yes. A program that answers prompts for you, such as an SDK host or a permission prompt tool, also answers this one.
+
+| What ADG found | Claude Code in `default`, `acceptEdits`, `plan` or `auto` mode | Every other mode and client |
+|---|---|---|
+| ALLOW | Normal client permissions | Normal client permissions |
+| An install that ADG cannot check, such as a lockfile install, a missing version, flags, several packages or a command chain | Asks the person | Refuses |
+| `npx`, `uv run` or a similar runner for a tool that is not known to be installed | Asks the person | Refuses |
+| UNKNOWN for an exact version, with missing or old evidence and no finding against the package | Asks the person | Refuses |
+| UNKNOWN together with a REVIEW finding, with evidence that is present but invalid, or with findings left out of a long report | Refuses | Refuses |
+| BLOCK or REVIEW | Refuses | Refuses |
+| A request ADG cannot read, a policy that does not load, or any recognized install under `--hold` | Refuses | Refuses |
+
+Earlier versions refused every row except ALLOW. Asking is a looser default. A yes is the person's own decision. ADG has no result for the command, and its question says so. `--hold` refuses every recognized install, including ALLOW. No option restores only the earlier refusals.
+
+In `default`, `acceptEdits` and `plan` modes a person approves each shell command. In `auto` mode Claude Code approves most commands itself, but it still puts a hook's question to the person. Claude Code's `dontAsk` and `bypassPermissions` modes are set up to run without questions, so ADG keeps its refusal there. It also refuses when the event names no mode or one it does not know. The other four clients always get a refusal.
+
+Check which mode your session is in. Claude Code shows it below the prompt box. Hook events call manual mode `default`.
+
+In a run with nobody to answer, such as `claude -p`, Claude Code refuses the command itself and gives ADG's question to the agent. Nothing runs.
+
+ADG does not connect a question to an earlier refusal. After a BLOCK for `demo==1.0`, the command `pip install demo` names no exact version, so ADG cannot check it and asks. Read the command in the prompt before you answer.
 
 ## MCP and CLI scope
 
@@ -88,6 +121,8 @@ The denial message keeps the primary reason and can include up to three other di
 ## Verification boundary
 
 On macOS arm64, Codex CLI 0.178.0-alpha.5 and Claude Code 2.1.312 made real MCP requests and stopped a disposable `./pip` stand-in through their native shell hooks. The clients received scripted tool calls from a loopback fixture. No live model, real installer or personal client settings were involved. The Codex test verified the exact generated hook and recorded its hash only in the temporary profile. Real users must review their own hook definitions. All five command adapters have simulated event tests. Native Cursor, Gemini and Kiro trials remain open.
+
+A second Claude Code 2.1.312 trial used the same fixture with the interactive screen. In manual, `acceptEdits`, `plan` and `auto` modes the permission prompt showed ADG's question and its reason. Yes ran the stand-in and no did not. In `auto` mode the fixture received no extra model request before the prompt, so Claude Code's own approval check did not answer in the person's place. That version started new interactive sessions in `auto` mode. With nobody to answer under `claude -p`, Claude Code refused the command in each of those four modes and gave ADG's question to the agent. In `dontAsk` and `bypassPermissions` modes the agent received ADG's refusal. A program that answered prompts over the SDK stream received the question in manual mode. In `auto` mode it received no prompt in 130 seconds and the stand-in did not run, so that case remains open. The Codex trial predates the question and was not repeated.
 
 To repeat the optional native trial from a trusted checkout with those CLIs installed and a local MCP build, run `python3 tests/native_clients.py claude codex`. The trial starts a loopback listener and uses disposable profiles. Client versions and their trust behavior can change. Keep the test separate from ordinary offline CI.
 

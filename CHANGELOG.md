@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Ask the person instead of refusing when a check is unfinished. **This loosens a default.** In Claude Code's `default`, `acceptEdits`, `plan` and `auto` modes, the hook now answers with a permission question and its reason for an install it cannot check, for an unconfirmed `npx` or `uv run` tool, and for an exact version with missing or old evidence and nothing found. Earlier versions refused all three. BLOCK and REVIEW results, evidence that is present but invalid, unreadable requests and `--hold` still refuse. So do Claude Code's `dontAsk` and `bypassPermissions` modes and every other client.
+- Reword the hook's refusals. Each one now names the next step, such as the exact version form that ADG can check.
 - Parse agent shell commands instead of matching words. Let commit messages, searches and printed text mention an installer. Keep the stop for anything ADG cannot parse.
 - Let `npx`, `npm exec --`, `pnpm exec` and `uv run` start tools that are already installed in the project. Stop them when they could download a package.
 - Score the install hook in CI on 67 commands that coding agents run. It now stops 0 of 18 harmless commands, down from 8. It still stops all 27 ordinary and lockfile installs in the list.
