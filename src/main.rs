@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 mod check;
+mod commands;
 #[cfg(feature = "mcp")]
 mod connect;
 mod contribute;
@@ -8,6 +9,7 @@ mod diagnostics;
 mod git;
 #[cfg(feature = "mcp")]
 mod hook;
+mod installed;
 mod locks;
 #[cfg(feature = "mcp")]
 mod mcp;
@@ -17,6 +19,7 @@ mod request;
 mod settings_fs;
 #[cfg(feature = "mcp")]
 mod setup;
+mod shell;
 mod ui;
 mod workspace;
 use adg::{Decision, Policy, Report, bounded, lock::pin, sources::Sources};
