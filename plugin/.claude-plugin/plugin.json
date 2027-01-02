@@ -1,0 +1,19 @@
+{
+  "name": "adg",
+  "version": "0.2.0-alpha.8",
+  "description": "Checks a package before Claude Code installs it. Needs the adg program.",
+  "author": {
+    "name": "Agent Dependency Guard contributors"
+  },
+  "homepage": "https://github.com/Dracoonghost/agent-dependency-guard",
+  "repository": "https://github.com/Dracoonghost/agent-dependency-guard",
+  "license": "Apache-2.0",
+  "userConfig": {
+    "registry": {
+      "type": "boolean",
+      "title": "Ask the public registry",
+      "description": "Send the package names in plain install commands to registry.npmjs.org or pypi.org. ADG then refuses names that do not exist and asks about new ones.",
+      "default": false
+    }
+  }
+}

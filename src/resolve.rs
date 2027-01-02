@@ -130,6 +130,7 @@ pub fn review(
         size += bytes.len();
         ensure!(size <= 500 * 1024 * 1024, "aggregate");
         let w = wheel::parse(filename, &bytes)?;
+        ensure!(wheel::valid_version(&w.version), "numeric releases only");
         ensure!(w.concerns.is_empty(), "unsupported layout");
         // No URL, path, marker, editable or build requirements enter the resolver.
         for edge in &w.requires {

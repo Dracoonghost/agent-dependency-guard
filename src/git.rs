@@ -297,7 +297,11 @@ fn versions(name: &str, bytes: &[u8]) -> Result<BTreeSet<(String, String)>> {
         Ok(project::Inventory::parse(name, bytes)?
             .packages
             .into_iter()
-            .map(|(n, item)| (n, item.requirement))
+            .flat_map(|(n, item)| {
+                let mut named: Vec<_> = item.others.keys().map(|v| format!("=={v}")).collect();
+                named.push(item.requirement);
+                named.into_iter().map(move |version| (n.clone(), version))
+            })
             .collect())
     } else if workspace::LOCKS.iter().any(|(f, _)| *f == name) {
         workspace::parse(name, bytes)

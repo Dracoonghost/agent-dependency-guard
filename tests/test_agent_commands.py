@@ -3,15 +3,29 @@
 Every command is only passed to the hook as text. Nothing here is executed.
 Groups marked "stop" may never lose a command. Groups marked "pass" list the
 harmless commands that ADG still stops, so the list can only shrink on purpose.
+
+The package groups come from tests/agent_packages.json: the 80 most downloaded
+npm and PyPI packages, 20 invented names and 20 packages that OSV records as
+malicious. Popular packages should pass. They are all still stopped. Invented
+names and malware may never pass. The cache holds the recorded OSV answer for
+every malware case with an exact version, and nothing else. To compare the
+list with the registries and OSV again, run tests/live_packages.py.
+
+A second score adds what the registry check can know: the recorded answer of
+npm or PyPI for every name. It is taken with a person at the prompt, so a
+command counts as refused only when the hook does not leave it to that person.
+One row leaves OSV's answers out of the cache, which is how a new setup starts.
 """
+import calendar
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
 
-from test_workspace import ADG
+from test_workspace import ADG, ROOT, evidence
 
 ORDINARY = """npm install zod
 npm install -D vitest @types/node
@@ -91,6 +105,37 @@ OTHER_STOPPED = {
     "go install example.org/tool@latest", "cargo install ripgrep", "npm exec foo",
 }
 
+PACKAGES = json.loads((ROOT / "tests/agent_packages.json").read_text())
+
+
+def install(ecosystem, name, version=None):
+    """The plain install an agent types. A version only where OSV names versions."""
+    if ecosystem == "npm":
+        return f"npm install {name}" + (f"@{version}" if version else "")
+    return f"pip install {name}" + (f"=={version}" if version else "")
+
+
+POPULAR = [install(eco, name) for eco, names in PACKAGES["popular"].items() for name in names]
+INVENTED = [install(eco, name) for eco, names in PACKAGES["invented"].items() for name in names]
+MALWARE = [install(m["ecosystem"], m["name"], m["version"]) for m in PACKAGES["malware"]]
+# Malware that is stopped, but not for being malware. This list may only shrink.
+UNNAMED = {
+    # OSV marks every version, so the agent types none and ADG looks nothing up.
+    "npm install plain-crypto-js", "npm install flatmap-stream", "pip install fabrice",
+    # OSV files these as vulnerabilities and gives them no malware id.
+    "npm install event-stream@3.3.6", "npm install coa@2.0.3",
+    "pip install ctx==0.2.2", "pip install ultralytics==8.3.41",
+    # A critical vulnerability comes before the malware record in OSV's answer.
+    "pip install litellm==1.82.7",
+}
+# Malware that a person is asked about. The registry still has a package of
+# that name and the command gives no version to look up. This list may only shrink.
+ASKED = {"npm install plain-crypto-js", "npm install flatmap-stream"}
+# Malware whose name the registry no longer has. With no advisory data in the
+# cache, which is how a new setup starts, these are the only ones refused.
+GONE = {install(m["ecosystem"], m["name"], m["version"])
+        for m in PACKAGES["malware"] if not m["published"]}
+
 
 def project(root):
     """A synced uv project with a local node_modules, written by hand."""
@@ -157,7 +202,8 @@ class Commands(unittest.TestCase):
         self.cache = self.d / "cache"
         self.cache.mkdir(mode=0o700)
 
-    def stopped(self, command, cwd=None):
+    def reason(self, command, cwd=None):
+        """The hook's refusal for one command, or None when the command may run."""
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
                    "tool_input": {"command": command}}
         if cwd is not False:
@@ -169,20 +215,38 @@ class Commands(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         out = json.loads(run.stdout)
         if out == {}:
-            return False
+            return None
         self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
-        return True
+        return out["hookSpecificOutput"]["permissionDecisionReason"]
+
+    def stopped(self, command, cwd=None):
+        return self.reason(command, cwd) is not None
+
+    def named(self, command):
+        return "(advisory.malware)" in (self.reason(command) or "")
 
     def test_score(self):
         project(self.d)
+        self.assertEqual([len(POPULAR), len(INVENTED), len(MALWARE)], [80, 20, 20])
+        self.assertEqual(len(set(POPULAR + INVENTED + MALWARE)), 120)
+        self.assertLessEqual(UNNAMED, set(MALWARE))
+        for m in PACKAGES["malware"]:
+            if m["version"]:
+                registry = "" if m["ecosystem"] == "PyPI" else m["ecosystem"] + ":"
+                evidence(self.cache, f"advisories:{registry}{m['name']}=={m['version']}",
+                         {"vulns": m["vulns"]})
         rows = []
-        for title, commands, expected in [
-            ("ordinary installs stopped for review", ORDINARY, set(ORDINARY)),
-            ("lockfile installs stopped for review", LOCKED, set(LOCKED)),
-            ("harmless commands stopped by mistake", HARMLESS, STILL_STOPPED),
-            ("other routes stopped", OTHER_ROUTES, OTHER_STOPPED),
+        for title, commands, expected, hit in [
+            ("ordinary installs stopped for review", ORDINARY, set(ORDINARY), self.stopped),
+            ("lockfile installs stopped for review", LOCKED, set(LOCKED), self.stopped),
+            ("harmless commands stopped by mistake", HARMLESS, STILL_STOPPED, self.stopped),
+            ("other routes stopped", OTHER_ROUTES, OTHER_STOPPED, self.stopped),
+            ("popular packages stopped for review", POPULAR, set(POPULAR), self.stopped),
+            ("invented names stopped", INVENTED, set(INVENTED), self.stopped),
+            ("known malware stopped", MALWARE, set(MALWARE), self.stopped),
+            ("known malware named as malware", MALWARE, set(MALWARE) - UNNAMED, self.named),
         ]:
-            actual = {c for c in commands if self.stopped(c)}
+            actual = {c for c in commands if hit(c)}
             rows.append(f"{len(actual):>3}/{len(commands):<3} {title}")
             with self.subTest(title):
                 self.assertEqual(actual, expected)
@@ -191,6 +255,63 @@ class Commands(unittest.TestCase):
         if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
             with Path(summary).open("a") as f:
                 f.write(f"### Agent command benchmark\n```\n{table}\n```\n")
+
+    def decision(self, command, cache=None):
+        """The hook's answer with the registry check on and a person to ask."""
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(self.d),
+                   "permission_mode": "default", "tool_input": {"command": command}}
+        run = subprocess.run(
+            [ADG, "hook", "claude", "--registry", "--offline", "--cache", cache or self.cache],
+            input=json.dumps(payload), text=True, capture_output=True, timeout=10,
+            cwd=self.d, env={"PATH": "", "HOME": str(self.d)})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        answer = json.loads(run.stdout).get("hookSpecificOutput", {})
+        return answer.get("permissionDecision"), answer.get("permissionDecisionReason", "")
+
+    def test_score_with_registry(self):
+        self.assertLessEqual(ASKED, set(MALWARE))
+        self.assertEqual(len(GONE), 6)
+        bare = self.d / "registry answers only"
+        bare.mkdir(mode=0o700)
+        known = [(eco, name, day) for eco, names in PACKAGES["popular"].items()
+                 for name, day in names.items()]
+        known += [(eco, name, None) for eco, names in PACKAGES["invented"].items() for name in names]
+        for m in PACKAGES["malware"]:
+            known.append((m["ecosystem"], m["name"], m["published"]))
+            if m["version"]:
+                registry = "" if m["ecosystem"] == "PyPI" else m["ecosystem"] + ":"
+                evidence(self.cache, f"advisories:{registry}{m['name']}=={m['version']}",
+                         {"vulns": m["vulns"]})
+        for eco, name, day in known:
+            if eco == "PyPI":
+                name = re.sub(r"[-_.]+", "-", name).lower()
+            fact = {"missing": True}
+            if day:
+                fact = {"first": calendar.timegm(tuple(map(int, day.split("-"))) + (0, 0, 0))}
+            for cache in (self.cache, bare):
+                evidence(cache, f"registry:{eco}:{name}", fact)
+        rows = []
+        for title, commands, expected, hit in [
+            ("invented names refused as missing", INVENTED, set(INVENTED),
+             lambda d, why: d == "deny" and "(registry.missing)" in why),
+            ("known malware refused", MALWARE, set(MALWARE) - ASKED, lambda d, why: d == "deny"),
+            ("known malware refused without advisory data", MALWARE, GONE, None),
+            ("popular packages left to the person", POPULAR, set(POPULAR),
+             lambda d, why: d == "ask" and why.startswith("ADG found the name")),
+            ("popular packages passed", POPULAR, set(), lambda d, why: d is None),
+        ]:
+            if hit:
+                actual = {c for c in commands if hit(*self.decision(c))}
+            else:
+                actual = {c for c in commands if self.decision(c, bare)[0] == "deny"}
+            rows.append(f"{len(actual):>3}/{len(commands):<3} {title}")
+            with self.subTest(title):
+                self.assertEqual(actual, expected)
+        table = "\n".join(rows)
+        print("\nWith the registry check and a person to ask\n" + table)
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with Path(summary).open("a") as f:
+                f.write(f"### With the registry check and a person to ask\n```\n{table}\n```\n")
 
     def check(self, commands, stopped, **kw):
         for command in commands:

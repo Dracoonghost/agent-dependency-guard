@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod allow;
 mod check;
 mod commands;
 #[cfg(feature = "mcp")]
@@ -9,6 +10,8 @@ mod diagnostics;
 mod git;
 #[cfg(feature = "mcp")]
 mod hook;
+#[cfg(feature = "mcp")]
+mod install;
 mod installed;
 mod locks;
 #[cfg(feature = "mcp")]
@@ -190,6 +193,10 @@ enum Command {
         /// Stop recognized direct installs even after an advisory-only pass.
         #[arg(long)]
         hold: bool,
+        /// Ask the public npm or PyPI registry whether a named package exists and
+        /// when it was first published. With --offline, use only cached answers.
+        #[arg(long)]
+        registry: bool,
     },
     /// Serve dynamic package checks (--live) or a fixed snapshot over offline MCP.
     #[cfg(feature = "mcp")]
@@ -205,11 +212,40 @@ enum Command {
         #[command(flatten)]
         input: connect::Input,
     },
+    /// Let the hook pass one package version that ADG holds back. Only a
+    /// person can add one, in their own terminal.
+    Allow(allow::Allow),
     /// Validate a policy without scanning.
     Policy {
         #[command(subcommand)]
         action: PolicyAction,
     },
+    /// Keep a local list of the npm and PyPI packages that OSV records as malware.
+    Malware {
+        #[command(subcommand)]
+        action: MalwareAction,
+    },
+    /// List every package that a plain install would bring in, without
+    /// installing or downloading any. Asks the registry only with --public.
+    Packages {
+        /// npm or pypi.
+        registry: String,
+        /// Packages as the install command names them, such as `express@^5`
+        /// or `requests[socks]>=2`.
+        #[arg(required = true)]
+        specs: Vec<String>,
+        /// For pypi: count pre-releases, as pip does with --pre.
+        #[arg(long)]
+        pre: bool,
+    },
+}
+#[derive(Subcommand)]
+enum MalwareAction {
+    /// Rebuild the list in --cache from OSV's public export, which needs
+    /// --public, or from export archives that are already on disk.
+    Update { archives: Vec<PathBuf> },
+    /// Show when the list was built and how many packages it names.
+    Status,
 }
 #[derive(Subcommand)]
 #[cfg(all(unix, feature = "staging"))]
@@ -270,6 +306,37 @@ fn is_project_input(pins: &[String]) -> bool {
         && (path.is_dir() || adg::project::FILES.iter().any(|name| path.ends_with(name)))
 }
 fn run(args: Args) -> Result<u8> {
+    if matches!(args.command, Command::Allow(_)) {
+        ensure!(!args.json && args.rules.is_none(), "plain text only");
+        let Command::Allow(allow) = args.command else {
+            unreachable!()
+        };
+        return allow::run(allow, args.policy, args.cache, args.public);
+    }
+    if let Command::Malware { action } = &args.command {
+        let update = match action {
+            MalwareAction::Update { archives } => Some(archives.as_slice()),
+            MalwareAction::Status => None,
+        };
+        let cache = args.cache.as_deref();
+        return Ok(adg::malware::run(update, cache, args.public, args.json));
+    }
+    if let Command::Packages {
+        registry,
+        specs,
+        pre,
+    } = &args.command
+    {
+        let cache = args.cache.as_deref();
+        return Ok(adg::closure::run(
+            registry,
+            specs,
+            *pre,
+            cache,
+            args.public,
+            args.json,
+        ));
+    }
     #[cfg(feature = "mcp")]
     let sync = matches!(args.command, Command::Sync(_));
     #[cfg(feature = "mcp")]
@@ -279,7 +346,12 @@ fn run(args: Args) -> Result<u8> {
     }
 
     #[cfg(feature = "mcp")]
-    if let Command::Hook { client, hold } = args.command {
+    if let Command::Hook {
+        client,
+        hold,
+        registry,
+    } = args.command
+    {
         let policy = (|| {
             ensure!(
                 !args.public && !args.json && args.rules.is_none(),
@@ -292,7 +364,14 @@ fn run(args: Args) -> Result<u8> {
             ensure!(policy.require_advisories, "fresh evidence");
             Ok(policy)
         })();
-        return Ok(hook::run(client, args.cache.as_deref(), hold, policy));
+        let registry = registry.then_some(!args.offline);
+        return Ok(hook::run(
+            client,
+            args.cache.as_deref(),
+            hold,
+            registry,
+            policy,
+        ));
     }
 
     if let Command::Inspect {
@@ -746,8 +825,8 @@ fn run(args: Args) -> Result<u8> {
                         .into(),
                 );
             }
-            // At most ten remote artifacts of 50 MiB each.
-            ensure!(!pins.is_empty() && pins.len() <= 10, "pin count");
+            // A whole project is better read with `adg scan FILE`.
+            ensure!(!pins.is_empty() && pins.len() <= 100, "pin count");
             // Check the entire list before the first public query.
             let parsed = pins
                 .iter()
@@ -819,6 +898,9 @@ fn run(args: Args) -> Result<u8> {
         | Command::Diff { .. }
         | Command::Rules { .. }
         | Command::Policy { .. }
+        | Command::Allow(_)
+        | Command::Malware { .. }
+        | Command::Packages { .. }
         | Command::Demo
         | Command::Status
         | Command::Doctor

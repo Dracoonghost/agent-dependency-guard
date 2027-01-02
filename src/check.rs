@@ -295,7 +295,7 @@ pub(crate) fn next_step(row: &Value) -> String {
             "Provide a verified pure wheel and its evidence in the trusted private cache.".into(),
         );
     } else if project::FILES.contains(&file) && row["wheels"] == 0 {
-        steps.push(format!("Use exact pins and run adg check {file} --wheelhouse DIR with matching local pure wheels to check import ownership."));
+        steps.push(format!("Use exact pins and run adg check {file} --wheelhouse DIR with matching local wheels to check import ownership."));
     } else if a["local_incomplete"] == true || a["signatures"]["incomplete"] == true {
         steps.push("Local inspection is incomplete. Check the affected files and limits. Advisory data cannot fill this gap.".into());
     } else if scope == "static-indicators-only" {

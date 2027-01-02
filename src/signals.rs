@@ -28,6 +28,8 @@ pub struct Scan {
     count: usize,
     bytes: usize,
     large_time: Duration,
+    /// A compiled package ships its tests, often more source than the rest.
+    wide: bool,
 }
 
 pub fn source(path: &str) -> bool {
@@ -96,6 +98,11 @@ impl Scan {
         }
     }
 
+    /// Read more source in all, for a package with compiled files.
+    pub(crate) fn large_package(&mut self) {
+        self.wide = true;
+    }
+
     pub fn gap(&mut self, path: &str, rule: &'static str) {
         self.gap_reason(path, rule, "Static inspection incomplete.");
     }
@@ -144,9 +151,14 @@ impl Scan {
         self.count += 1;
         self.bytes += bytes.len();
         let large = bytes.len() > LIMIT;
-        let issue = if self.count > 2048 {
+        let (members, total) = if self.wide {
+            (8192, 64 << 20)
+        } else {
+            (2048, 16 << 20)
+        };
+        let issue = if self.count > members {
             Some("Source member count limit.")
-        } else if self.bytes > 16 * 1024 * 1024 {
+        } else if self.bytes > total {
             Some("Total source byte limit.")
         } else if large && !large::eligible(kind, bytes.len()) {
             Some(

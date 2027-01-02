@@ -1,0 +1,191 @@
+{
+ "recorded": "2026-12-29",
+ "sources": {
+  "popular npm": "First 40 names of topDownload in npm-high-impact 1.14.0, with the date of the oldest release still on the registry.",
+  "popular PyPI": "First 40 projects of top-pypi-packages for the 30 days to 2026-12-01, with the date of the oldest file still on the registry.",
+  "invented": "Written for this benchmark. Neither registry had a package of that name on the recorded date.",
+  "malware": "Every record that api.osv.dev returned for the name, or for the exact version when one is given, cut to the fields that ADG reads. Also the date of the oldest release still on the registry, or null where the registry had no package of that name on the recorded date."
+ },
+ "popular": {
+  "npm": {
+   "semver": "2011-02-12", "minimatch": "2011-07-16", "ansi-styles": "2013-07-31", "debug": "2011-11-29",
+   "brace-expansion": "2013-10-13", "lru-cache": "2011-07-16", "commander": "2011-08-14", "ms": "2011-12-21",
+   "string-width": "2015-07-16", "picomatch": "2018-11-05", "strip-ansi": "2013-12-07", "ansi-regex": "2014-06-03",
+   "supports-color": "2014-06-14", "tslib": "2016-06-16", "@types/node": "2016-05-17", "chalk": "2013-08-03",
+   "wrap-ansi": "2015-08-19", "emoji-regex": "2014-09-28", "balanced-match": "2013-10-13", "type-fest": "2019-03-13",
+   "ajv": "2015-05-29", "glob": "2011-01-13", "eslint-visitor-keys": "2017-11-17", "undici-types": "2023-09-19",
+   "escape-string-regexp": "2014-06-24", "readable-stream": "2012-07-27", "react-is": "2017-10-19", "source-map": "2011-08-30",
+   "which": "2011-08-07", "json-schema-traverse": "2017-06-04", "entities": "2012-01-14", "p-limit": "2016-10-21",
+   "color-name": "2014-11-23", "zod": "2020-03-07", "ignore": "2013-09-02", "color-convert": "2011-06-10",
+   "safe-buffer": "2016-01-13", "typescript": "2012-10-01", "iconv-lite": "2011-11-09", "esbuild": "2017-11-26"
+  },
+  "PyPI": {
+   "boto3": "2014-11-11", "packaging": "2014-09-05", "typing-extensions": "2017-09-17", "certifi": "2011-12-28",
+   "idna": "2013-07-16", "urllib3": "2009-12-11", "charset-normalizer": "2019-08-02", "requests": "2011-02-14",
+   "cryptography": "2014-01-08", "pyyaml": "2011-07-01", "pluggy": "2015-05-07", "cffi": "2012-06-18",
+   "python-dateutil": "2008-08-06", "pycparser": "2011-02-18", "pygments": "2006-10-30", "pydantic": "2017-05-03",
+   "pydantic-core": "2022-04-20", "numpy": "2006-12-02", "click": "2014-04-28", "setuptools": "2006-05-12",
+   "anyio": "2018-10-12", "typing-inspection": "2025-02-13", "annotated-types": "2022-05-02", "pytest": "2010-11-25",
+   "h11": "2016-05-14", "iniconfig": "2010-10-12", "botocore": "2012-12-21", "six": "2010-06-29",
+   "attrs": "2015-02-21", "markupsafe": "2010-06-22", "httpx": "2019-07-19", "httpcore": "2019-04-04",
+   "protobuf": "2008-07-10", "python-dotenv": "2014-09-08", "pyjwt": "2011-02-24", "s3transfer": "2016-01-18",
+   "opentelemetry-api": "2019-10-01", "tzdata": "2016-08-20", "starlette": "2018-06-25", "pandas": "2009-12-25"
+  }
+ },
+ "invented": {
+  "npm": [
+   "express-session-redis-autoconfig", "react-query-offline-bridge", "zod-openapi-router-kit", "vite-plugin-env-typecheck", "next-auth-jwt-rotator",
+   "prisma-soft-delete-toolkit", "axios-retry-circuit-breaker", "eslint-plugin-safe-async-hooks", "ts-result-pipeline", "@reactkit/form-schema-zod"
+  ],
+  "PyPI": [
+   "fastapi-jwt-rotator", "pandas-excel-autoschema", "requests-retry-circuit", "pydantic-env-loader-plus", "sqlalchemy-soft-delete-kit",
+   "django-rest-pagination-tools", "numpy_array_validators", "pytest-async-fixtures-plus", "httpx-ratelimit-middleware", "boto3-s3-streaming-helpers"
+  ]
+ },
+ "malware": [
+  {"ecosystem": "npm", "name": "chalk", "version": "5.6.1", "published": "2013-08-03", "vulns": [
+   {"id": "MAL-2025-46969", "modified": "2025-09-12T01:13:34Z", "aliases": ["GHSA-2v46-p5h4-248w"]}
+  ]},
+  {"ecosystem": "npm", "name": "debug", "version": "4.4.2", "published": "2011-11-29", "vulns": [
+   {"id": "GHSA-4x49-vf9v-38px", "modified": "2025-09-16T06:44:36.384185Z", "aliases": ["CVE-2025-59144", "GHSA-8mgj-vmr8-frr6", "MAL-2025-46974"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:H/VA:N/SC:N/SI:N/SA:N/E:A/U:Red"}]},
+   {"id": "MAL-2025-46974", "modified": "2025-09-16T06:44:36.384185Z", "aliases": ["CVE-2025-59144", "GHSA-4x49-vf9v-38px", "GHSA-8mgj-vmr8-frr6"]}
+  ]},
+  {"ecosystem": "npm", "name": "axios", "version": "1.14.1", "published": "2014-08-29", "vulns": [
+   {"id": "GHSA-26pv-57r2-4g6r", "modified": "2026-12-23T19:31:39.264297685Z", "aliases": ["CVE-2026-144616"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:L/A:N"}, {"score": "CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:P/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}]},
+   {"id": "GHSA-35jp-ww65-95wh", "modified": "2026-09-10T03:51:04.268287831Z", "aliases": ["CVE-2026-44494"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:C/C:H/I:H/A:N"}]},
+   {"id": "GHSA-3g43-6gmg-66jw", "modified": "2026-09-10T03:51:04.440180855Z", "aliases": ["CVE-2026-44495"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:L/A:L"}]},
+   {"id": "GHSA-3p68-rc4w-qgx5", "modified": "2026-09-10T03:50:42.452672741Z", "aliases": ["CVE-2025-62718"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N"}, {"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:L/VA:N/SC:L/SI:L/SA:N"}]},
+   {"id": "GHSA-3pq3-5fj3-cg6v", "modified": "2026-09-30T15:15:04.067807024Z", "aliases": ["CVE-2026-101898"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:N/SC:H/SI:H/SA:N"}]},
+   {"id": "GHSA-3w6x-2g7m-8v23", "modified": "2026-09-10T03:50:45.398396828Z", "aliases": ["CVE-2026-42044"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:H/A:N"}]},
+   {"id": "GHSA-42h9-826w-cgv3", "modified": "2026-09-10T03:51:10.187294734Z", "aliases": ["CVE-2026-67313"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N"}]},
+   {"id": "GHSA-445q-vr5w-6q77", "modified": "2026-09-10T03:50:45.396631689Z", "aliases": ["CVE-2026-42037"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N"}]},
+   {"id": "GHSA-4hqw-qxg8-jxx2", "modified": "2026-09-30T15:46:17.701967512Z", "aliases": ["CVE-2026-101900"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:H/SA:N"}]},
+   {"id": "GHSA-542g-h47m-68v8", "modified": "2026-09-30T15:15:04.061469672Z", "aliases": ["CVE-2026-101901"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N"}]},
+   {"id": "GHSA-5c9x-8gcm-mpgx", "modified": "2026-09-10T03:50:45.707956373Z", "aliases": ["CVE-2026-42034"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L"}]},
+   {"id": "GHSA-62hf-57xw-28j9", "modified": "2026-09-10T03:50:45.703789635Z", "aliases": ["CVE-2026-42039"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"}, {"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N"}]},
+   {"id": "GHSA-6746-99mh-37fc", "modified": "2026-12-22T18:45:07.587313313Z", "aliases": ["CVE-2026-139876"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N"}]},
+   {"id": "GHSA-6chq-wfr3-2hj9", "modified": "2026-09-10T03:51:04.772235088Z", "aliases": ["CVE-2026-42035"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N"}]},
+   {"id": "GHSA-777c-7fjr-54vf", "modified": "2026-09-10T03:50:48.738717543Z", "aliases": ["CVE-2026-44488"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"}]},
+   {"id": "GHSA-7q8q-rj6j-mhjq", "modified": "2026-09-10T03:51:10.872027953Z", "aliases": ["CVE-2026-67319"], "severity": [{"score": "CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:L/SA:N"}]},
+   {"id": "GHSA-898c-q2cr-xwhg", "modified": "2026-09-10T03:51:04.811379218Z", "aliases": ["CVE-2026-44490"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:L/A:L"}]},
+   {"id": "GHSA-9fr6-4gfg-395g", "modified": "2026-09-30T15:30:03.718390401Z", "aliases": ["CVE-2026-101902"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:H/SA:N"}]},
+   {"id": "GHSA-fvcv-3m26-pcqx", "modified": "2026-09-10T03:50:44.273401032Z", "aliases": ["CVE-2026-40175"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N"}]},
+   {"id": "GHSA-hfxv-24rg-xrqf", "modified": "2026-09-10T03:50:49.732285826Z", "aliases": ["CVE-2026-44496"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"}]},
+   {"id": "GHSA-j5f8-grm9-p9fc", "modified": "2026-09-10T03:50:50.017253448Z", "aliases": ["CVE-2026-44486"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"}]},
+   {"id": "GHSA-j8rh-479h-cp32", "modified": "2026-09-30T15:46:18.108444439Z", "aliases": ["CVE-2026-101904"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:H/SA:N"}]},
+   {"id": "GHSA-jqh4-m9w3-8hp9", "modified": "2026-09-10T03:50:52.448472902Z", "aliases": ["CVE-2026-67317"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:L"}]},
+   {"id": "GHSA-m7pr-hjqh-92cm", "modified": "2026-09-10T03:51:06.293033204Z", "aliases": ["CVE-2026-42038"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:C/C:H/I:N/A:N"}]},
+   {"id": "GHSA-mmx7-hfxf-jppx", "modified": "2026-09-10T03:50:52.753640421Z", "aliases": ["CVE-2026-67316"], "severity": [{"score": "CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}]},
+   {"id": "GHSA-mwf2-3pr3-8698", "modified": "2026-09-10T03:50:12.260991190Z", "aliases": ["CVE-2026-67318"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:L"}]},
+   {"id": "GHSA-p92q-9vqr-4j8v", "modified": "2026-09-10T03:51:09.218790313Z", "aliases": ["CVE-2026-44487"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}]},
+   {"id": "GHSA-pf86-5x62-jrwf", "modified": "2026-09-10T03:51:06.658921258Z", "aliases": ["CVE-2026-42033"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N"}]},
+   {"id": "GHSA-pmv8-rq9r-6j72", "modified": "2026-09-10T03:51:11.689184227Z", "aliases": ["CVE-2026-67312"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N"}]},
+   {"id": "GHSA-pmwg-cvhr-8vh7", "modified": "2026-09-10T03:51:06.691311805Z", "aliases": ["CVE-2026-42043"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:L/I:L/A:N"}]},
+   {"id": "GHSA-q8qp-cvcw-x6jj", "modified": "2026-09-10T03:50:55.280623838Z", "aliases": ["CVE-2026-42264"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N"}]},
+   {"id": "GHSA-vf2m-468p-8v99", "modified": "2026-09-10T03:50:47.671121168Z", "aliases": ["CVE-2026-42036"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L"}]},
+   {"id": "GHSA-vh66-26gq-q6x8", "modified": "2026-09-30T15:30:04.438497820Z", "aliases": ["CVE-2026-101908"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:H/SA:N"}]},
+   {"id": "GHSA-w9j2-pvgh-6h63", "modified": "2026-09-10T03:50:47.772907977Z", "aliases": ["CVE-2026-42041"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N"}]},
+   {"id": "GHSA-xhjh-pmcv-23jw", "modified": "2026-09-10T03:50:48.032269033Z", "aliases": ["CVE-2026-42040"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:L/A:N"}]},
+   {"id": "GHSA-xx6v-rp6x-q39c", "modified": "2026-09-10T03:51:07.425895085Z", "aliases": ["CVE-2026-42042"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N"}]},
+   {"id": "MAL-2026-2307", "modified": "2026-04-07T14:52:30.013937Z", "aliases": ["GHSA-fw8c-xr5c-95f9"]}
+  ]},
+  {"ecosystem": "npm", "name": "@ctrl/tinycolor", "version": "4.1.1", "published": "2018-04-30", "vulns": [
+   {"id": "MAL-2025-47141", "modified": "2025-09-17T06:23:36Z", "aliases": ["GHSA-qjqf-7j6f-82c4"]}
+  ]},
+  {"ecosystem": "npm", "name": "eslint-config-prettier", "version": "10.1.6", "published": "2017-01-29", "vulns": [
+   {"id": "GHSA-f29h-pxvx-f335", "modified": "2026-02-03T03:09:09.088269Z", "aliases": ["CVE-2025-54313"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:C/C:L/I:H/A:N"}]},
+   {"id": "MAL-2025-6022", "modified": "2025-07-21T06:24:05Z"}
+  ]},
+  {"ecosystem": "npm", "name": "posthog-node", "version": "5.11.3", "published": "2020-02-20", "vulns": [
+   {"id": "MAL-2025-190925", "modified": "2025-11-26T00:13:04.556900Z"}
+  ]},
+  {"ecosystem": "npm", "name": "plain-crypto-js", "version": null, "published": "2026-03-31", "vulns": [
+   {"id": "MAL-2026-2306", "modified": "2026-03-31T05:33:43.274496Z", "aliases": ["GHSA-2x9r-6wxq-hrr7"]}
+  ]},
+  {"ecosystem": "npm", "name": "flatmap-stream", "version": null, "published": "2018-11-29", "vulns": [
+   {"id": "GHSA-9x64-5r7x-2q53", "modified": "2021-10-01T13:30:04Z", "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}]},
+   {"id": "GHSA-mh6f-8j2x-4483", "modified": "2021-09-15T20:08:26Z", "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}]},
+   {"id": "MAL-2025-20690", "modified": "2025-08-14T18:52:04Z"}
+  ]},
+  {"ecosystem": "npm", "name": "event-stream", "version": "3.3.6", "published": "2011-11-01", "vulns": [
+   {"id": "GHSA-mh6f-8j2x-4483", "modified": "2021-09-15T20:08:26Z", "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}]}
+  ]},
+  {"ecosystem": "npm", "name": "coa", "version": "2.0.3", "published": "2011-07-19", "vulns": [
+   {"id": "GHSA-73qr-pfmq-6rp8", "modified": "2022-09-07T22:16:29Z"}
+  ]},
+  {"ecosystem": "PyPI", "name": "litellm", "version": "1.82.7", "published": "2023-07-27", "vulns": [
+   {"id": "GHSA-3cv6-jpf6-8222", "modified": "2026-10-01T17:55:39.952052915Z", "aliases": ["CVE-2026-84377", "PYSEC-2026-4066"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N"}]},
+   {"id": "GHSA-4g5m-c9r5-49xf", "modified": "2026-09-10T03:51:10.285552912Z", "aliases": ["CVE-2026-59819", "PYSEC-2026-3476"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:H/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}]},
+   {"id": "GHSA-4jcj-7x88-m979", "modified": "2026-10-01T17:55:39.243118326Z", "aliases": ["CVE-2026-12773", "PYSEC-2026-4067"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:L"}, {"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:L/SC:N/SI:N/SA:N/E:P"}]},
+   {"id": "GHSA-4xpc-pv4p-pm3w", "modified": "2026-09-10T03:50:48.301716737Z", "aliases": ["CVE-2026-49468", "PYSEC-2026-388"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}, {"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H"}]},
+   {"id": "GHSA-53mr-6c8q-9789", "modified": "2026-09-10T03:50:43.006877910Z", "aliases": ["CVE-2026-35029", "PYSEC-2026-2597"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:L/SI:L/SA:N"}]},
+   {"id": "GHSA-5jmr-gcrj-2c9q", "modified": "2026-09-10T03:51:10.470938459Z", "aliases": ["CVE-2026-59820", "PYSEC-2026-3477"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:L/UI:N/VC:N/VI:H/VA:H/SC:N/SI:N/SA:N"}]},
+   {"id": "GHSA-5mg7-485q-xm76", "modified": "2026-03-27T00:50:10.385894Z"},
+   {"id": "GHSA-69x8-hrgq-fjj8", "modified": "2026-12-06T02:11:21.355631068Z", "aliases": ["CVE-2026-145676"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}]},
+   {"id": "GHSA-6wvf-77m9-58rm", "modified": "2026-09-10T12:25:33.314139929Z", "aliases": ["CVE-2026-37004", "PYSEC-2026-3861"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}]},
+   {"id": "GHSA-7488-6r32-c95q", "modified": "2026-09-10T03:51:10.889726310Z", "aliases": ["CVE-2026-59822", "PYSEC-2026-3479"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}]},
+   {"id": "GHSA-g5ff-637f-6q2m", "modified": "2026-12-06T02:11:21.593629428Z", "aliases": ["CVE-2026-145673"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N"}]},
+   {"id": "GHSA-hhww-mrg2-969h", "modified": "2026-12-06T02:11:18.450815993Z", "aliases": ["CVE-2026-145674"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:N"}]},
+   {"id": "GHSA-hx8v-g79f-8w5f", "modified": "2026-10-01T17:55:42.736980330Z", "aliases": ["CVE-2026-59823", "PYSEC-2026-4070"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:L/VI:N/VA:N/SC:L/SI:N/SA:N"}]},
+   {"id": "GHSA-jjhc-v7c2-5hh6", "modified": "2026-11-16T15:30:03.426740674Z", "aliases": ["CVE-2026-35030", "PYSEC-2026-390"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:H/VA:N/SC:H/SI:H/SA:N"}]},
+   {"id": "GHSA-qrc4-49gv-mv9m", "modified": "2026-09-10T03:51:06.939723116Z", "aliases": ["CVE-2026-47101", "PYSEC-2026-2598"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"}, {"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}]},
+   {"id": "GHSA-r75f-5x8p-qvmc", "modified": "2026-12-22T17:00:39.633462734Z", "aliases": ["CVE-2026-42208", "PYSEC-2026-391"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}, {"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}]},
+   {"id": "GHSA-v4p8-mg3p-g94g", "modified": "2026-09-10T03:51:03.195872876Z", "aliases": ["CVE-2026-42271", "PYSEC-2026-2599"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"}, {"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:L/UI:N/VC:H/VI:H/VA:H/SC:H/SI:N/SA:N"}]},
+   {"id": "GHSA-wpfp-gwwc-vwq6", "modified": "2026-09-10T03:50:47.941656453Z", "aliases": ["CVE-2026-47102", "PYSEC-2026-2600"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"}, {"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}]},
+   {"id": "GHSA-wxxx-gvqv-xp7p", "modified": "2026-12-22T17:00:40.803059456Z", "aliases": ["CVE-2026-40217", "PYSEC-2026-2601"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"}, {"score": "CVSS:4.0/AV:N/AC:H/AT:N/PR:H/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}]},
+   {"id": "GHSA-xqmj-j6mv-4862", "modified": "2026-09-10T03:50:45.007056853Z", "aliases": ["CVE-2026-42203", "PYSEC-2026-2602"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}]},
+   {"id": "MAL-2026-2144", "modified": "2026-10-29T14:30:33.719516315Z", "aliases": ["PYSEC-2026-2"]},
+   {"id": "PYSEC-2026-2", "modified": "2026-03-25T16:45:07.164747Z", "aliases": ["MAL-2026-2144"]},
+   {"id": "PYSEC-2026-2597", "modified": "2026-07-13T16:32:03.793894601Z", "aliases": ["CVE-2026-35029", "GHSA-53mr-6c8q-9789"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:L/SI:L/SA:N"}]},
+   {"id": "PYSEC-2026-2598", "modified": "2026-07-13T16:32:04.017038242Z", "aliases": ["CVE-2026-47101", "GHSA-qrc4-49gv-mv9m"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"}, {"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}]},
+   {"id": "PYSEC-2026-2599", "modified": "2026-07-13T16:32:04.086728418Z", "aliases": ["CVE-2026-42271", "GHSA-v4p8-mg3p-g94g"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"}, {"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:L/UI:N/VC:H/VI:H/VA:H/SC:H/SI:N/SA:N"}]},
+   {"id": "PYSEC-2026-2600", "modified": "2026-07-13T16:32:04.301271937Z", "aliases": ["CVE-2026-47102", "GHSA-wpfp-gwwc-vwq6"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"}, {"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}]},
+   {"id": "PYSEC-2026-2601", "modified": "2026-07-13T16:32:04.565604725Z", "aliases": ["CVE-2026-40217", "GHSA-wxxx-gvqv-xp7p"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"}, {"score": "CVSS:4.0/AV:N/AC:H/AT:N/PR:H/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}]},
+   {"id": "PYSEC-2026-2602", "modified": "2026-07-13T16:32:04.546343789Z", "aliases": ["CVE-2026-42203", "GHSA-xqmj-j6mv-4862"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}]},
+   {"id": "PYSEC-2026-3476", "modified": "2026-07-23T15:00:12.511484226Z", "aliases": ["CVE-2026-59819", "GHSA-4g5m-c9r5-49xf"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:H/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}]},
+   {"id": "PYSEC-2026-3477", "modified": "2026-07-23T15:00:15.302353609Z", "aliases": ["CVE-2026-59820", "GHSA-5jmr-gcrj-2c9q"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:L/UI:N/VC:N/VI:H/VA:H/SC:N/SI:N/SA:N"}]},
+   {"id": "PYSEC-2026-3479", "modified": "2026-07-23T15:00:13.909880217Z", "aliases": ["CVE-2026-59822", "GHSA-7488-6r32-c95q"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}]},
+   {"id": "PYSEC-2026-3861", "modified": "2026-09-10T12:15:08.177938502Z", "aliases": ["CVE-2026-37004", "GHSA-6wvf-77m9-58rm"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}]},
+   {"id": "PYSEC-2026-388", "modified": "2026-07-01T20:22:56.295059Z", "aliases": ["CVE-2026-49468", "GHSA-4xpc-pv4p-pm3w"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H"}]},
+   {"id": "PYSEC-2026-390", "modified": "2026-07-01T20:22:56.400828Z", "aliases": ["CVE-2026-35030", "GHSA-jjhc-v7c2-5hh6"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:H/VA:N/SC:H/SI:H/SA:N"}]},
+   {"id": "PYSEC-2026-391", "modified": "2026-07-01T20:22:56.429351Z", "aliases": ["CVE-2026-42208", "GHSA-r75f-5x8p-qvmc"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}, {"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}]},
+   {"id": "PYSEC-2026-4066", "modified": "2026-10-01T17:45:03.105462256Z", "aliases": ["CVE-2026-84377", "GHSA-3cv6-jpf6-8222"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N"}]},
+   {"id": "PYSEC-2026-4067", "modified": "2026-10-01T17:45:04.682994395Z", "aliases": ["CVE-2026-12773", "GHSA-4jcj-7x88-m979"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:L"}, {"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:L/SC:N/SI:N/SA:N/E:P"}]},
+   {"id": "PYSEC-2026-4070", "modified": "2026-10-01T17:45:05.570511919Z", "aliases": ["CVE-2026-59823", "GHSA-hx8v-g79f-8w5f"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:L/VI:N/VA:N/SC:L/SI:N/SA:N"}]}
+  ]},
+  {"ecosystem": "PyPI", "name": "telnyx", "version": "4.87.1", "published": "2019-07-01", "vulns": [
+   {"id": "GHSA-955r-262c-33jc", "modified": "2026-04-02T13:44:29.615206622Z"},
+   {"id": "MAL-2026-2254", "modified": "2026-03-27T06:32:07.900662Z"},
+   {"id": "PYSEC-2026-3", "modified": "2026-06-28T22:30:11.680056064Z"}
+  ]},
+  {"ecosystem": "PyPI", "name": "num2words", "version": "0.5.15", "published": "2013-05-28", "vulns": [
+   {"id": "GHSA-jxr6-qrxx-2ph2", "modified": "2026-07-30T05:15:37.523417714Z", "aliases": ["MAL-2025-6794", "PYSEC-2025-72"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}]},
+   {"id": "MAL-2025-6794", "modified": "2026-07-23T07:53:03.562857918Z", "aliases": ["GHSA-jxr6-qrxx-2ph2", "PYSEC-2025-72"]},
+   {"id": "PYSEC-2025-72", "modified": "2025-08-06T04:27:26.046626Z", "aliases": ["GHSA-jxr6-qrxx-2ph2", "MAL-2025-6794"]}
+  ]},
+  {"ecosystem": "PyPI", "name": "aiocpa", "version": "0.1.13", "published": null, "vulns": [
+   {"id": "GHSA-486g-47cc-8wxf", "modified": "2024-11-25T22:08:57Z", "severity": [{"score": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:A/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}]},
+   {"id": "MAL-2024-11518", "modified": "2025-12-24T10:29:10.497394Z", "aliases": ["SNYK-PYTHON-AIOCPA-8442272"]},
+   {"id": "PYSEC-2024-152", "modified": "2024-11-25T19:30:00Z"}
+  ]},
+  {"ecosystem": "PyPI", "name": "termncolor", "version": "3.1.0", "published": null, "vulns": [
+   {"id": "MAL-2025-47454", "modified": "2025-09-18T23:08:47Z"}
+  ]},
+  {"ecosystem": "PyPI", "name": "soopsocks", "version": "0.2.7", "published": null, "vulns": [
+   {"id": "MAL-2025-191872", "modified": "2026-04-22T21:37:46.549660Z"}
+  ]},
+  {"ecosystem": "PyPI", "name": "zlibxjson", "version": "8.2", "published": null, "vulns": [
+   {"id": "MAL-2024-10220", "modified": "2026-03-19T12:58:23.265400Z"}
+  ]},
+  {"ecosystem": "PyPI", "name": "fabrice", "version": null, "published": null, "vulns": [
+   {"id": "MAL-2024-10573", "modified": "2024-11-11T10:31:27Z"}
+  ]},
+  {"ecosystem": "PyPI", "name": "ctx", "version": "0.2.2", "published": null, "vulns": [
+   {"id": "GHSA-67r3-h899-9w95", "modified": "2022-06-02T15:46:06Z"},
+   {"id": "PYSEC-2022-199", "modified": "2023-11-08T04:24:37.303329Z", "aliases": ["GSD-2022-1002521"]}
+  ]},
+  {"ecosystem": "PyPI", "name": "ultralytics", "version": "8.3.41", "published": "2022-04-04", "vulns": [
+   {"id": "PYSEC-2024-154", "modified": "2026-06-28T22:30:11.689251300Z", "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:N/I:H/A:N"}, {"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N"}]}
+  ]}
+ ]
+}

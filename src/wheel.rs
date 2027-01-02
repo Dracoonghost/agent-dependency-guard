@@ -22,6 +22,17 @@ pub struct Wheel {
     #[serde(skip)]
     pub signals: crate::signals::Scan,
     pub concerns: BTreeSet<String>,
+    /// Compiled files, which get a signature scan and no review of their code.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub compiled_files: usize,
+    /// Another version of this name that a lock holds for other systems. It
+    /// is never installed beside the first.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fork: bool,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 pub fn valid_version(s: &str) -> bool {
@@ -31,6 +42,15 @@ pub fn valid_version(s: &str) -> bool {
                 && (v.len() == 1 || !v.starts_with('0'))
                 && v.bytes().all(|b| b.is_ascii_digit())
         })
+}
+/// A version as PyPI writes a release, pre-releases and post-releases
+/// included. A local label, as in `1.0+cpu`, is never on PyPI.
+pub fn release_version(s: &str) -> bool {
+    s.len() <= 64
+        && s.starts_with(|c: char| c.is_ascii_digit())
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase() || b == b'.')
+        && crate::malware::version::key(false, s).is_some()
 }
 pub fn identifier(s: &str) -> bool {
     !s.is_empty()
@@ -56,19 +76,169 @@ pub fn pure_prefix(filename: &str) -> Option<&str> {
         .strip_suffix("-py3-none-any.whl")
         .or_else(|| filename.strip_suffix("-py2.py3-none-any.whl"))
 }
+/// What a wheel's file name says: `name-version-python-abi-platform.whl`,
+/// with an optional build number after the version.
+pub struct FileName<'a> {
+    /// `name-version`, which also names its metadata folder.
+    pub prefix: &'a str,
+    python: &'a str,
+    abi: &'a str,
+    platform: &'a str,
+}
+impl FileName<'_> {
+    /// Built for some systems only, with compiled files.
+    pub fn compiled(&self) -> bool {
+        self.platform != "any"
+    }
+}
+
+/// Every tag that `python-abi-platform` stands for, each part of which can
+/// list several with dots.
+fn tags(python: &str, abi: &str, platform: &str) -> BTreeSet<String> {
+    let mut all = BTreeSet::new();
+    for python in python.split('.') {
+        for abi in abi.split('.') {
+            for platform in platform.split('.') {
+                all.insert(format!("{python}-{abi}-{platform}"));
+            }
+        }
+    }
+    all
+}
+
+/// The distribution and version that any wheel's file name gives.
+pub fn release_of(filename: &str) -> Option<(&str, &str)> {
+    let parts: Vec<_> = filename.strip_suffix(".whl")?.split('-').collect();
+    matches!(parts.len(), 5 | 6).then(|| (parts[0], parts[1]))
+}
+
+/// A wheel for every system is read only when it is for Python 3.
+pub fn file_name(filename: &str) -> Option<FileName<'_>> {
+    let parts: Vec<_> = filename.strip_suffix(".whl")?.split('-').collect();
+    let tags = match parts.len() {
+        5 => 2,
+        6 if parts[2].starts_with(|c: char| c.is_ascii_digit()) => 3,
+        _ => return None,
+    };
+    let (python, abi, platform) = (parts[tags], parts[tags + 1], parts[tags + 2]);
+    let plain = [python, abi, platform].iter().all(|tag| {
+        !tag.is_empty()
+            && tag
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_.".contains(&b))
+    });
+    if filename.len() > 256 || !plain || platform == "any" && pure_prefix(filename).is_none() {
+        return None;
+    }
+    Some(FileName {
+        prefix: &filename[..parts[0].len() + 1 + parts[1].len()],
+        python,
+        abi,
+        platform,
+    })
+}
+
+/// Whether a system of `platform` tags is the one ADG runs on.
+fn here(platform: &str) -> bool {
+    let arch = std::env::consts::ARCH;
+    match std::env::consts::OS {
+        "linux" => {
+            (platform.starts_with("manylinux") || platform.starts_with("linux_"))
+                && platform.ends_with(arch)
+        }
+        "macos" => {
+            platform.starts_with("macosx_")
+                && (platform.ends_with("universal2")
+                    || platform.ends_with(if arch == "aarch64" { "arm64" } else { arch }))
+        }
+        "windows" => {
+            platform
+                == if arch == "aarch64" {
+                    "win_arm64"
+                } else {
+                    "win_amd64"
+                }
+        }
+        _ => false,
+    }
+}
+
+/// Which of a release's wheels to read, the lowest first: one for every
+/// system, then one for this system, then one for Linux, and in each case
+/// the one for the newest CPython.
+pub(crate) fn preference(filename: &str) -> Option<(u8, bool, std::cmp::Reverse<u32>)> {
+    let file = file_name(filename)?;
+    let any = |test: fn(&str) -> bool| file.platform.split('.').any(test);
+    let system = if !file.compiled() {
+        0
+    } else if any(here) {
+        1
+    } else if any(|p| p.starts_with("manylinux") && p.ends_with("x86_64")) {
+        2
+    } else {
+        3
+    };
+    let minor = file
+        .python
+        .split('.')
+        .filter_map(|tag| tag.strip_prefix("cp3")?.parse().ok())
+        .max();
+    // A build without the global lock, or for another Python, is the rarer one.
+    let rare = file.compiled() && (file.abi.ends_with('t') || minor.is_none());
+    Some((system, rare, std::cmp::Reverse(minor.unwrap_or(0))))
+}
+
+/// The largest file ADG reads under this name.
+pub(crate) fn max_bytes(filename: &str) -> usize {
+    match file_name(filename) {
+        Some(file) if file.compiled() => archive::COMPILED.archive,
+        _ => archive::MAX,
+    }
+}
+
+/// Whether a file starts as a compiled program or library does.
+fn program(bytes: &[u8]) -> bool {
+    [
+        &b"\x7fELF"[..],
+        b"MZ",
+        b"\xfe\xed\xfa\xce",
+        b"\xfe\xed\xfa\xcf",
+        b"\xce\xfa\xed\xfe",
+        b"\xcf\xfa\xed\xfe",
+        b"\xca\xfe\xba\xbe",
+    ]
+    .iter()
+    .any(|start| bytes.starts_with(start))
+}
+
 pub fn parse(filename: &str, data: &[u8]) -> Result<Wheel> {
-    let prefix = pure_prefix(filename).context("unsupported tag")?;
+    let file = file_name(filename).context("unsupported tag")?;
+    let (prefix, compiled) = (file.prefix, file.compiled());
     let (dist, ver) = prefix.split_once('-').context("wheel name")?;
     let name = canonical(dist)?;
     ensure!(
-        dist.split('.').all(|part| canonical(part).is_ok()) && valid_version(ver),
+        dist.split('.').all(|part| canonical(part).is_ok()) && release_version(ver),
         "unsupported filename"
     );
     let dir = format!("{prefix}.dist-info");
     let aux = format!("{prefix}.data/");
     let mut signals = crate::signals::Scan::default();
-    let entries = archive::inspect(data, |path, bytes| {
-        signals.signature(path, bytes);
+    if compiled {
+        signals.large_package();
+    }
+    let mut programs = BTreeSet::new();
+    let limits = if compiled {
+        archive::COMPILED
+    } else {
+        archive::PLAIN
+    };
+    let entries = archive::inspect(data, limits, |path, bytes| {
+        if compiled && program(bytes) {
+            programs.insert(path.to_owned());
+            signals.signature_program(path, bytes);
+        } else {
+            signals.signature(path, bytes);
+        }
         if crate::signals::source(path) {
             signals.inspect_wheel(path, bytes);
         }
@@ -85,13 +255,18 @@ pub fn parse(filename: &str, data: &[u8]) -> Result<Wheel> {
     for (s, metadata) in [(meta, true), (wheel, false)] {
         let mut license = false;
         for line in s.lines().take_while(|l| !l.is_empty()) {
+            // Only this ignored free-text field may span space-indented lines,
+            // and hold tabs in them. headers() compares the exact key and
+            // never trims leading spaces.
+            let continued = license && line.starts_with(' ');
             ensure!(
-                line.len() <= 8192 && !line.chars().any(char::is_control),
+                line.len() <= 8192
+                    && !line
+                        .chars()
+                        .any(|c| c.is_control() && !(continued && c == '\t')),
                 "unsupported headers"
             );
-            // Only this ignored free-text field may span space-indented lines.
-            // headers() compares the exact key and never trims leading spaces.
-            if license && line.starts_with(' ') {
+            if continued {
                 continue;
             }
             let (key, _) = line.split_once(':').context("unsupported headers")?;
@@ -111,17 +286,30 @@ pub fn parse(filename: &str, data: &[u8]) -> Result<Wheel> {
             ),
         "metadata mismatch"
     );
-    let mut tags = headers(wheel, "Tag");
-    tags.sort_unstable();
+    let mut written = headers(wheel, "Tag");
+    written.sort_unstable();
     let universal = filename.ends_with("-py2.py3-none-any.whl");
-    let tag_match = if universal {
-        tags == ["py2-none-any", "py3-none-any"]
+    let tag_match = if compiled {
+        // A tool that repairs a wheel can add a name to the file name without
+        // adding its tag here, so each tag here must be one of the names.
+        // Some tools write several on one line, as the file name does.
+        let named = tags(file.python, file.abi, file.platform);
+        !written.is_empty()
+            && written.iter().all(|tag| {
+                let parts: Vec<_> = tag.split('-').collect();
+                matches!(parts[..], [python, abi, platform]
+                    if tags(python, abi, platform).is_subset(&named))
+            })
+    } else if universal {
+        written == ["py2-none-any", "py3-none-any"]
     } else {
-        tags == ["py3-none-any"]
+        written == ["py3-none-any"]
     };
+    let pure = one(wheel, "Root-Is-Purelib")?;
     ensure!(
         one(wheel, "Wheel-Version")? == "1.0"
-            && one(wheel, "Root-Is-Purelib")?.eq_ignore_ascii_case("true")
+            && (pure.eq_ignore_ascii_case("true")
+                || compiled && pure.eq_ignore_ascii_case("false"))
             && tag_match,
         "wheel mismatch"
     );
@@ -191,6 +379,8 @@ pub fn parse(filename: &str, data: &[u8]) -> Result<Wheel> {
             .map(str::to_string)
             .collect(),
         concerns: BTreeSet::new(),
+        compiled_files: programs.len(),
+        fork: false,
     };
     ensure!(
         w.requires.iter().map(String::len).sum::<usize>() <= 65536
@@ -212,6 +402,14 @@ pub fn parse(filename: &str, data: &[u8]) -> Result<Wheel> {
             continue;
         }
         let path = if let Some(rest) = key.strip_prefix(&aux) {
+            // A compiled wheel often puts a program of its own beside Python's,
+            // or C headers. Neither is imported.
+            if compiled
+                && (rest.starts_with("headers/")
+                    || rest.starts_with("scripts/") && programs.contains(key))
+            {
+                continue;
+            }
             // These destinations are outside the import inventory. Retain the
             // RECORD-verified source evidence, but never clear this layout.
             if rest.starts_with("data/") || rest.starts_with("scripts/") {
@@ -236,14 +434,28 @@ pub fn parse(filename: &str, data: &[u8]) -> Result<Wheel> {
         if lower.ends_with(".py") && !path.ends_with(".py") {
             w.concerns.insert("ambiguous-case".into());
         }
-        if [
-            ".pth", ".so", ".pyd", ".pyc", ".dll", ".dylib", ".node", ".wasm", ".exe",
-        ]
-        .iter()
-        .any(|e| lower.ends_with(e))
+        // What a compiled wheel is for. The name alone does not make a file one.
+        let library = programs.contains(key)
+            && [".so", ".pyd", ".dll", ".dylib", ".exe"]
+                .iter()
+                .any(|e| lower.ends_with(e));
+        if !library
+            && [
+                ".pth", ".so", ".pyd", ".pyc", ".dll", ".dylib", ".node", ".wasm", ".exe",
+            ]
+            .iter()
+            .any(|e| lower.ends_with(e))
             || matches!(lower.as_str(), "sitecustomize.py" | "usercustomize.py")
         {
             w.concerns.insert("unsupported-load-path".into());
+        }
+        // `pkg/_speed.cpython-312-darwin.so` is imported as `pkg._speed`.
+        if library && (lower.ends_with(".so") || lower.ends_with(".pyd")) {
+            let start = path.rfind('/').map_or(0, |at| at + 1);
+            let end = path[start..].find('.').map_or(path.len(), |at| start + at);
+            if path[..end].split('/').all(identifier) {
+                w.imports.insert(path[..end].replace('/', "."));
+            }
         }
         if let Some(module) = path.strip_suffix(".py") {
             let module = module.strip_suffix("/__init__").unwrap_or(module);

@@ -146,6 +146,8 @@ impl Entry {
             requires_python: None,
             signals: Default::default(),
             concerns: BTreeSet::new(),
+            compiled_files: 0,
+            fork: false,
         };
         let other = if self.distribution == "adg-test-peer" {
             "adg-test-alternate"

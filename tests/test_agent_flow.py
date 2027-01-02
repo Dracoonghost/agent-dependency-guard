@@ -282,6 +282,128 @@ class AgentFlow(unittest.TestCase):
                          raw=json.dumps(payload("codex","pip install demo==1.0")))
             self.assertIn('"deny"',got.stdout)
 
+    def answer(self, command, mode=None, client="claude", flags=(), **extra):
+        """The hook's decision and its reason. The decision is None for a pass."""
+        msg = payload(client, command)
+        if mode is not None:
+            msg["permission_mode"] = mode
+        msg.update(extra)
+        out = json.loads(self.cli("hook", client, "--cache", self.cache, *flags,
+                                  raw=json.dumps(msg)).stdout)
+        if client == "cursor":
+            return out["permission"], out.get("user_message", "")
+        if client == "gemini":
+            return out.get("decision"), out.get("reason", "")
+        self.assertLessEqual(set(out), {"hookSpecificOutput"})
+        answer = out.get("hookSpecificOutput", {})
+        if answer:
+            self.assertEqual(set(answer), {"hookEventName", "permissionDecision",
+                                           "permissionDecisionReason"})
+            self.assertEqual(answer["hookEventName"], "PreToolUse")
+        return answer.get("permissionDecision"), answer.get("permissionDecisionReason", "")
+
+    # ADG could not check these. Nothing was found against them.
+    UNFINISHED = ["npm install PRIVATE", "npm ci", "pip install -r requirements.txt",
+                  "uv sync", "npx PRIVATE", "pip install six==1.17.0",
+                  "npm install demo@1.0.0", "echo 'npm install PRIVATE' | sh"]
+    # A finished part of the check found a reason to stop.
+    FOUND = ["pip install unexpected==1.0", "pip install openia==1.0"]
+
+    def test_unfinished_checks_ask_a_person(self):
+        self.package()
+        self.package("unexpected", "openai/other.py")
+        for mode in ["default", "acceptEdits", "plan", "auto"]:
+            for cmd in self.UNFINISHED:
+                with self.subTest(mode=mode, cmd=cmd):
+                    decision, reason = self.answer(cmd, mode)
+                    self.assertEqual(decision, "ask")
+                    self.assertTrue(reason.startswith("ADG "), reason)
+                    self.assertIn("Approve", reason)
+                    self.assertNotIn("PRIVATE", reason)
+                    self.assertLess(len(reason), 400)
+            for cmd in self.FOUND:
+                with self.subTest(mode=mode, cmd=cmd):
+                    self.assertEqual(self.answer(cmd, mode)[0], "deny")
+            for cmd in ["pip install demo==1.0", "git status", "npm test"]:
+                with self.subTest(mode=mode, cmd=cmd):
+                    self.assertEqual(self.answer(cmd, mode), (None, ""))
+        # The reason names what was left unchecked and a step that can work.
+        missing = self.answer("pip install six==1.17.0", "default")[1]
+        self.assertIn("advisory.unavailable", missing)
+        self.assertIn("adg request with --public", missing)
+        evidence(self.cache, "advisories:demo==1.0", {}, age=86401)
+        decision, stale = self.answer("pip install demo==1.0", "default")
+        self.assertEqual((decision, "advisory.stale" in stale), ("ask", True))
+        self.assertIn("adg request with --public", stale)
+        self.package("parent", metadata="Requires-Dist: child==1.0\n")
+        decision, children = self.answer("pip install parent==1.0", "default")
+        self.assertEqual((decision, "request.dependencies" in children), ("ask", True))
+        self.assertIn("adg plan", children)
+        self.assertNotIn("adg request", children)
+        # A question never repeats the package or its version.
+        decision, private = self.answer("pip install zzprivate==4.5.6", "default")
+        self.assertEqual(decision, "ask")
+        self.assertNotIn("zzprivate", private)
+        self.assertNotIn("4.5.6", private)
+        # Evidence that is present but invalid is not a plain gap.
+        self.package("odd")
+        evidence(self.cache, "advisories:odd==1.0", {"vulns": [
+            {"id": "MAL-TEST", "modified": "2026-01-01", "withdrawn": "soon"}]})
+        decision, invalid = self.answer("pip install odd==1.0", "default")
+        self.assertEqual(decision, "deny")
+        self.assertIn("UNKNOWN (advisory.invalid-withdrawal)", invalid)
+        blocked = self.answer("pip install unexpected==1.0", "default")[1]
+        self.assertIn("BLOCK (import.reserved)", blocked)
+        self.assertIn("Configured owner to verify: openai", blocked)
+        # A spelling finding outranks the missing wheel behind it.
+        similar = self.answer("pip install openia==1.0", "default")[1]
+        self.assertIn("name.similar", similar)
+        self.assertIn("Configured owner to verify: openai", similar)
+
+    def test_no_person_to_ask_means_refusal(self):
+        self.package()
+        self.package("unexpected", "openai/other.py")
+        # Unattended modes, an older client, and values Claude Code never sends.
+        for mode in ["bypassPermissions", "dontAsk", None, "", "Default", "manual", "Auto",
+                     "default ", 7, True, ["default"], {"mode": "default"}]:
+            for cmd in self.UNFINISHED + self.FOUND:
+                with self.subTest(mode=mode, cmd=cmd):
+                    decision, reason = self.answer(cmd, mode)
+                    self.assertEqual(decision, "deny")
+                    self.assertNotIn("Approve", reason)
+                    self.assertNotIn("PRIVATE", reason)
+            self.assertEqual(self.answer("pip install demo==1.0", mode), (None, ""))
+        # Only Claude Code is asked. The other clients keep their refusal.
+        for client in ["codex", "cursor", "gemini"]:
+            for cmd in self.UNFINISHED:
+                with self.subTest(client=client, cmd=cmd):
+                    self.assertEqual(self.answer(cmd, "default", client)[0], "deny")
+        for cmd in self.UNFINISHED:
+            with self.subTest(client="kiro", cmd=cmd):
+                msg = dict(payload("kiro", cmd), permission_mode="default")
+                refused = self.cli("hook", "kiro", "--cache", self.cache, raw=json.dumps(msg), code=2)
+                self.assertTrue(refused.stderr)
+                self.assertNotIn("Approve", refused.stderr)
+
+    def test_hold_and_unreadable_requests_never_ask(self):
+        self.package()
+        for cmd in self.UNFINISHED + ["pip install demo==1.0"]:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.answer(cmd, "default", flags=["--hold"])[0], "deny")
+        self.assertEqual(self.answer("git status", "default", flags=["--hold"]), (None, ""))
+        for flags in [["--public"], ["--policy", "missing"]]:
+            with self.subTest(flags=flags):
+                self.assertEqual(self.answer("npm ci", "default", flags=flags)[0], "deny")
+        self.assertEqual(self.answer("npm ci", "default", hook_event_name="PostToolUse")[0], "deny")
+        self.assertEqual(self.answer("npm ci", "default", tool_name="Write")[0], "deny")
+        for body in ['{"hook_event_name":"PreToolUse","tool_name":"Bash","permission_mode":"default",'
+                     '"tool_input":{"command":"git status","command":"npm ci"}}',
+                     '{"permission_mode":"default","tool_input":{"command":"npm ci"}}',
+                     '{"permission_mode":"default"', "x" * 65537]:
+            with self.subTest(body=body[:60]):
+                out = json.loads(self.cli("hook", "claude", raw=body).stdout)
+                self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+
 
 if __name__ == "__main__":
     unittest.main()
