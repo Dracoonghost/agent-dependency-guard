@@ -9,6 +9,9 @@ use std::{
     process::{Command, Stdio},
 };
 
+mod scan;
+pub use scan::{scan, scan_inventory};
+
 pub const FILES: [&str; 4] = [
     "uv.lock",
     "poetry.lock",
@@ -16,11 +19,29 @@ pub const FILES: [&str; 4] = [
     "pyproject.toml",
 ];
 const LIMIT: usize = 4 * 1024 * 1024;
-#[derive(Debug, Serialize, Eq, PartialEq)]
+#[derive(Debug, Default, Serialize, Eq, PartialEq)]
 pub struct Item {
     pub requirement: String,
     pub version: Option<String>,
     pub hashes: BTreeSet<String>,
+    /// Further versions that a lock holds under the same name, for other
+    /// systems or Pythons, each with the hashes of its files.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub others: BTreeMap<String, BTreeSet<String>>,
+    /// The files the input names or gives hashes for, as version, file name
+    /// (empty without one) and SHA-256.
+    #[serde(skip)]
+    pub files: BTreeSet<(String, String, String)>,
+}
+impl Item {
+    /// Each exact version the input names, with the hashes it gives for it.
+    pub fn versions(&self) -> impl Iterator<Item = (&str, &BTreeSet<String>)> {
+        self.version
+            .as_deref()
+            .map(|v| (v, &self.hashes))
+            .into_iter()
+            .chain(self.others.iter().map(|(v, h)| (v.as_str(), h)))
+    }
 }
 #[derive(Debug, Serialize)]
 pub struct Inventory {
@@ -78,28 +99,59 @@ impl Inventory {
         Self::parse(kind(&file)?, &bounded(&file, LIMIT)?)
     }
     fn add(&mut self, s: &str, hashes: BTreeSet<String>) -> Result<()> {
-        let req = Requirement::parse(s)?;
-        let version = pin(s).ok().map(|(_, v)| v);
-        let raw = s.trim();
-        let offset = raw
-            .find(|c: char| !c.is_ascii_alphanumeric() && !"._-".contains(c))
-            .unwrap_or(raw.len());
-        let constraint = raw[offset..].split_whitespace().collect::<String>();
+        // A pin can name a pre-release or a post-release, which a numeric
+        // constraint cannot hold.
+        let exact = s.split_once("==").and_then(|(name, version)| {
+            let version = version.trim();
+            wheel::release_version(version)
+                .then(|| Some((canonical(name.trim()).ok()?, version.to_owned())))
+                .flatten()
+        });
+        let (name, requirement, version) = if let Some((name, version)) = exact {
+            (name, format!("=={version}"), Some(version))
+        } else {
+            let req = Requirement::parse(s)?;
+            let raw = s.trim();
+            let offset = raw
+                .find(|c: char| !c.is_ascii_alphanumeric() && !"._-".contains(c))
+                .unwrap_or(raw.len());
+            let constraint = raw[offset..].split_whitespace().collect::<String>();
+            (req.name, constraint, pin(s).ok().map(|(_, v)| v))
+        };
+        let files = hashes
+            .iter()
+            .filter_map(|h| Some((version.clone()?, String::new(), h.clone())))
+            .collect();
+        let item = Item {
+            requirement,
+            version,
+            hashes,
+            files,
+            ..Item::default()
+        };
         ensure!(
-            self.packages.len() < 1000
-                && self
-                    .packages
-                    .insert(
-                        req.name,
-                        Item {
-                            requirement: constraint,
-                            version,
-                            hashes
-                        }
-                    )
-                    .is_none(),
+            self.packages.len() < 1000 && self.packages.insert(name, item).is_none(),
             "duplicate or oversized"
         );
+        Ok(())
+    }
+    /// One package of a lock file. A lock can hold a name more than once.
+    fn locked(&mut self, name: String, v: &str, files: Vec<(String, String)>) -> Result<()> {
+        let entries: usize = self.packages.values().map(|i| 1 + i.others.len()).sum();
+        ensure!(entries < 1000, "oversized");
+        let item = self.packages.entry(name).or_insert_with(|| Item {
+            requirement: format!("=={v}"),
+            version: Some(v.to_owned()),
+            ..Item::default()
+        });
+        let hashes = files.iter().map(|(_, hash)| hash.clone());
+        if item.version.as_deref() == Some(v) {
+            item.hashes.extend(hashes);
+        } else {
+            item.others.entry(v.to_owned()).or_default().extend(hashes);
+        }
+        item.files
+            .extend(files.into_iter().map(|(f, h)| (v.to_owned(), f, h)));
         Ok(())
     }
     pub fn parse(name: &str, bytes: &[u8]) -> Result<Self> {
@@ -210,13 +262,16 @@ impl Inventory {
                 .get("version")
                 .and_then(|v| v.as_str())
                 .context("release")?;
-            ensure!(wheel::valid_version(v), "unsupported release");
-            let mut hashes = BTreeSet::new();
-            let artifacts = pkg
+            ensure!(wheel::release_version(v), "unsupported release");
+            let listed = pkg
                 .get(if uv { "wheels" } else { "files" })
-                .and_then(|v| v.as_array())
-                .context("locked artifacts")?;
-            for f in artifacts {
+                .and_then(|v| v.as_array());
+            // uv keeps the source archive apart, and has no list of wheels
+            // for a release that has none.
+            let sdist = uv.then(|| pkg.get("sdist")).flatten();
+            ensure!(listed.is_some() || sdist.is_some(), "locked artifacts");
+            let mut files = Vec::new();
+            for f in listed.into_iter().flatten().chain(sdist) {
                 let file = if uv {
                     let url =
                         reqwest::Url::parse(f.get("url").and_then(|v| v.as_str()).context("url")?)?;
@@ -237,16 +292,15 @@ impl Inventory {
                         .context("file")?
                         .to_owned()
                 };
-                if let Some(stem) = wheel::pure_prefix(&file) {
-                    let (dist, ver) = stem.split_once('-').context("wheel")?;
+                if file.ends_with(".whl") {
+                    let (dist, ver) = wheel::release_of(&file).context("wheel")?;
                     ensure!(canonical(dist)? == name && ver == v, "identity mismatch");
-                    hashes.insert(hash(
-                        f.get("hash").and_then(|v| v.as_str()).context("hash")?,
-                    )?);
                 }
+                let hash = hash(f.get("hash").and_then(|v| v.as_str()).context("hash")?)?;
+                files.push((file, hash));
             }
 
-            inv.add(&format!("{name}=={v}"), hashes)?;
+            inv.locked(name, v, files)?;
         }
         Ok(inv)
     }
@@ -336,7 +390,11 @@ pub fn diff(before: Option<&Path>, after: &Path, json: bool) -> Result<u8> {
         let kind = match (a, b) {
             (None, _) => "added",
             (_, None) => "removed",
-            (Some(x), Some(y)) if x.requirement != y.requirement => "changed",
+            (Some(x), Some(y))
+                if x.requirement != y.requirement || !x.others.keys().eq(y.others.keys()) =>
+            {
+                "changed"
+            }
             _ => "hashes_changed",
         };
         changes.push(serde_json::json!({"name":n,"kind":kind,"before":a,"after":b}));
@@ -362,150 +420,4 @@ pub fn diff(before: Option<&Path>, after: &Path, json: bool) -> Result<u8> {
         );
     }
     Ok(0)
-}
-
-/// Scan a flat lock inventory without executing a resolver or following lock URLs.
-pub fn scan(
-    path: &Path,
-    wheelhouse: Option<&Path>,
-    sources: &crate::sources::Sources,
-    lookup: bool,
-    p: &crate::Policy,
-    r: &mut crate::Report,
-) -> Result<Vec<wheel::Wheel>> {
-    scan_inventory(Inventory::load(path)?, wheelhouse, sources, lookup, p, r)
-}
-
-/// Review an already parsed manifest, including one read directly from a Git blob.
-pub fn scan_inventory(
-    inv: Inventory,
-    wheelhouse: Option<&Path>,
-    sources: &crate::sources::Sources,
-    lookup: bool,
-    p: &crate::Policy,
-    r: &mut crate::Report,
-) -> Result<Vec<wheel::Wheel>> {
-    use crate::Decision;
-    r.scope = "project-inventory-only";
-    r.checks.insert(
-        "manifest".into(),
-        format!("{} · {} declarations", inv.manifest, inv.packages.len()),
-    );
-    r.checks.insert(
-        "resolution".into(),
-        "not performed; selected manifest only".into(),
-    );
-    let mut local = BTreeMap::new();
-    if let Some(dir) = wheelhouse {
-        ensure!(dir.symlink_metadata()?.is_dir(), "wheel directory");
-        for (i, entry) in std::fs::read_dir(dir)?.enumerate() {
-            ensure!(i < 1000, "directory limit");
-            let file = entry?.path();
-            let Some(stem) = file
-                .file_name()
-                .and_then(|s| s.to_str())
-                .and_then(wheel::pure_prefix)
-            else {
-                continue;
-            };
-            let Some((dist, ver)) = stem.split_once('-') else {
-                continue;
-            };
-            let key = (canonical(dist)?, ver.to_owned());
-            ensure!(local.insert(key, file).is_none(), "ambiguous wheels");
-        }
-    }
-    let mut result = vec![];
-    let mut bytes = 0u64;
-    let max = if wheelhouse.is_some() { 100 } else { 10 };
-    let unresolved = inv.packages.values().any(|i| i.version.is_none());
-    for (n, item) in &inv.packages {
-        if p.deny.contains(n) {
-            r.finding(
-                Decision::Block,
-                "policy.denied",
-                n,
-                "denied distribution",
-                "Remove the dependency.",
-            );
-            continue;
-        }
-        // A manifest alone is enough to review spelling, never import ownership.
-        r.review_spelling(n, p);
-        // Inventory limits or an unpinned sibling must not suppress a known
-        // cached advisory. Keep the public lookup boundary unchanged.
-        if lookup
-            && sources.offline()
-            && let Some(version) = &item.version
-        {
-            sources.advisory(n, version, p, r);
-        }
-        if item.version.is_none() {
-            r.finding(
-                Decision::Unknown,
-                "project.unpinned",
-                n,
-                &item.requirement,
-                "Supply a lockfile with exact numeric releases.",
-            );
-        }
-    }
-    if inv.packages.len() > max {
-        r.finding(
-            Decision::Unknown,
-            "project.limit",
-            "inventory",
-            &format!("{} packages, limit {max}", inv.packages.len()),
-            "Use a smaller input or supply a local wheelhouse for up to 100 pins.",
-        );
-    } else if (!unresolved || sources.offline()) && r.decision != Decision::Block {
-        for (n, item) in &inv.packages {
-            let Some(v) = item.version.as_deref() else {
-                continue;
-            };
-            if inv.manifest.ends_with(".lock") && item.hashes.is_empty() {
-                r.finding(Decision::Unknown,"project.no-pure-wheel",n,v,"No supported pure wheel was listed in the lock. Review the native or source artifact separately.");
-                continue;
-            }
-            if lookup && !sources.offline() {
-                sources.advisory(n, v, p, r);
-            }
-            if r.decision == Decision::Block {
-                break;
-            }
-            let candidate = if wheelhouse.is_some() {
-                if let Some(file) = local.get(&(n.clone(), v.to_owned())) {
-                    bytes = bytes.saturating_add(file.symlink_metadata()?.len());
-                    ensure!(bytes <= 500 * 1024 * 1024, "aggregate");
-                    crate::local(file)
-                } else {
-                    Err(anyhow::anyhow!("wheel missing"))
-                }
-            } else {
-                sources.public(n, v, r)
-            };
-            let Ok(w) = candidate else {
-                r.finding(
-                    Decision::Unknown,
-                    "project.artifact-unavailable",
-                    n,
-                    v,
-                    "Check the pinned pure wheel, supply --wheelhouse or populate a trusted cache.",
-                );
-                continue;
-            };
-            if !item.hashes.is_empty() && !item.hashes.contains(&w.sha256) {
-                r.finding(
-                    Decision::Block,
-                    "project.hash",
-                    n,
-                    "wheel differs from the manifest hashes",
-                    "Check the selected index, release and artifact before changing the lock.",
-                );
-            }
-            crate::add_wheel(&mut result, w)?;
-        }
-    }
-    r.project = Some(inv);
-    Ok(result)
 }

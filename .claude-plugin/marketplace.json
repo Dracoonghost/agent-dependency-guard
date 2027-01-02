@@ -1,0 +1,14 @@
+{
+  "name": "agent-dependency-guard",
+  "description": "Checks a package before a coding agent installs it.",
+  "owner": {
+    "name": "Agent Dependency Guard contributors"
+  },
+  "plugins": [
+    {
+      "name": "adg",
+      "source": "./plugin",
+      "description": "Checks a package before Claude Code installs it."
+    }
+  ]
+}

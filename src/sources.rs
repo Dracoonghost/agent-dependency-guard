@@ -1,5 +1,5 @@
 //! Explicit public queries only. No ambient proxies, redirects or package-provided endpoints.
-use crate::{Decision, Policy, Report, archive, bounded, digest, wheel};
+use crate::{Decision, Policy, Report, bounded, digest, wheel};
 use anyhow::{Context, Result, ensure};
 use reqwest::{Url, blocking::Client};
 use serde::{Deserialize, Serialize};
@@ -86,6 +86,8 @@ struct Cached {
     bytes: Vec<u8>,
     sha256: String,
 }
+mod platform;
+
 pub struct Sources {
     remaining: Option<std::cell::Cell<usize>>,
     client: Option<Client>,
@@ -134,14 +136,23 @@ impl Sources {
             remaining: None,
         })
     }
+    /// The way to the network, when this may use it.
+    pub(crate) fn client(&self) -> Option<&Client> {
+        self.client.as_ref()
+    }
+
     pub(crate) fn offline(&self) -> bool {
         self.client.is_none()
+    }
+    /// The private cache folder, checked when this was made.
+    pub(crate) fn dir(&self) -> Option<&Path> {
+        self.cache.as_deref()
     }
     pub fn limit_requests(mut self, limit: usize) -> Self {
         self.remaining = Some(std::cell::Cell::new(limit));
         self
     }
-    fn read(
+    pub(crate) fn read(
         &self,
         key: &str,
         now: u64,
@@ -198,6 +209,24 @@ impl Sources {
         } else {
             format!("{n}@{v}")
         };
+        // The local list needs no other evidence to stop a package.
+        if let Some(hit) = crate::malware::listed(self, ecosystem, n, Some(v)) {
+            let evidence = format!("{} in the local malware list of {}", hit.id, hit.day);
+            let remedy = if hit.kind == crate::malware::Kind::Every {
+                "OSV lists every version of this package as malware. Do not use it."
+            } else {
+                "Check the advisory and choose an unaffected release."
+            };
+            r.finding(
+                Decision::Block,
+                "advisory.malware",
+                &subject,
+                &evidence,
+                remedy,
+            );
+            r.checks.insert(key, "local malware list".into());
+            return;
+        }
         let mut next: Option<String> = None;
         let mut seen = std::collections::BTreeSet::new();
         let mut retrieved = r.evaluated_at;
@@ -336,6 +365,11 @@ impl Sources {
     }
     pub fn public(&self, n: &str, v: &str, r: &mut Report) -> Result<wheel::Wheel> {
         ensure!(crate::canonical(n)? == n && wheel::valid_version(v), "pin");
+        let file = select(&self.index(n, r)?, n, v)?;
+        self.wheel(n, file, r).map(|(wheel, _)| wheel)
+    }
+    /// PyPI's list of the files of a project.
+    fn index(&self, n: &str, r: &mut Report) -> Result<Vec<u8>> {
         let (raw, at) = self.read(&format!("pypi:{n}"), r.evaluated_at, 3600, JSON_MAX, |c| {
             response(
                 c.get(format!("https://pypi.org/simple/{n}/"))
@@ -345,10 +379,14 @@ impl Sources {
                 true,
             )
         })?;
-        let file = select(&raw, n, v)?;
         r.checks
             .insert(format!("pypi:{n}"), format!("retrieved {at}"));
+        Ok(raw)
+    }
+    /// A listed file, from the cache or PyPI, read as a wheel, and its size.
+    fn wheel(&self, n: &str, file: File, r: &mut Report) -> Result<(wheel::Wheel, usize)> {
         let url = artifact_url(&file)?;
+        let max = wheel::max_bytes(&file.filename);
         if file.yanked != false {
             r.finding(
                 Decision::Review,
@@ -364,16 +402,15 @@ impl Sources {
             .as_ref()
             .map(|dir| dir.join(format!("wheel-{}", file.hashes.sha256)));
         let data = if let Some(cache) = &path
-            && let Ok(bytes) = cache_file(cache, archive::MAX)
+            && let Ok(bytes) = cache_file(cache, max)
             && digest(&bytes) == file.hashes.sha256
         {
             bytes
         } else {
-            let bytes = response(
-                self.client.as_ref().context("offline")?.get(url).send()?,
-                archive::MAX,
-                false,
-            )?;
+            let client = self.client.as_ref().context("offline")?;
+            // A large library takes longer than a registry answer does.
+            let request = client.get(url).timeout(Duration::from_secs(120));
+            let bytes = response(request.send()?, max, false)?;
             if digest(&bytes) != file.hashes.sha256 {
                 r.finding(
                     Decision::Block,
@@ -389,7 +426,7 @@ impl Sources {
             }
             bytes
         };
-        wheel::parse(&file.filename, &data)
+        Ok((wheel::parse(&file.filename, &data)?, data.len()))
     }
 }
 pub fn cache_file(path: &Path, max: usize) -> Result<Vec<u8>> {

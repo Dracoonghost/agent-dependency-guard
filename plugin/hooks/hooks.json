@@ -1,0 +1,17 @@
+{
+  "description": "Check a package before a shell command installs it.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/adg.sh hook",
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}

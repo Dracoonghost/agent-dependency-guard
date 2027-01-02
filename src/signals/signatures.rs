@@ -21,6 +21,8 @@ static RULES: LazyLock<Option<Rules>> = LazyLock::new(|| {
     Some(rules)
 });
 const MAX_MATCHES: usize = 64;
+const PART: usize = 16 << 20;
+const OVERLAP: usize = 64 << 10;
 const BUDGET: Duration = Duration::from_secs(1);
 
 fn new_scanner() -> Option<Scanner<'static>> {
@@ -144,10 +146,34 @@ pub fn signature_self_test() -> bool {
         && matches(b"setup_bun.js").is_some_and(|rules| rules.is_empty())
 }
 
+/// Scan a large file a part at a time. The parts overlap, so words that
+/// stand near each other are still seen together.
+fn scan_parts(data: &[u8]) -> Option<(Vec<&'static library::Rule>, bool)> {
+    let mut rules: Vec<&'static library::Rule> = Vec::new();
+    let mut at = 0;
+    loop {
+        let end = data.len().min(at + PART);
+        for rule in scan_bytes(&data[at..end], false)?.0 {
+            if !rules.iter().any(|seen| seen.id == rule.id) {
+                rules.push(rule);
+            }
+        }
+        if end == data.len() {
+            return Some((rules, false));
+        }
+        at = end - OVERLAP;
+    }
+}
+
 impl Scan {
     /// Scan a validated, bounded member once even if it is opaque to the source parsers.
     pub fn signature(&mut self, path: &str, bytes: &[u8]) {
-        self.scan_member(path, bytes, false);
+        self.scan_member(path, bytes, false, false);
+    }
+
+    /// A compiled file. A large one is scanned in overlapping parts.
+    pub(crate) fn signature_program(&mut self, path: &str, bytes: &[u8]) {
+        self.scan_member(path, bytes, false, true);
     }
 
     /// Single source inputs only. Always scan the original bytes, including comments.
@@ -158,20 +184,23 @@ impl Scan {
             && prose(bytes)
         {
             self.inspect(path, bytes);
-            self.scan_member(path, bytes, self.findings.is_empty());
+            self.scan_member(path, bytes, self.findings.is_empty(), false);
         } else {
             self.signature(path, bytes);
             self.inspect(path, bytes);
         }
     }
 
-    fn scan_member(&mut self, path: &str, bytes: &[u8], comment: bool) {
+    fn scan_member(&mut self, path: &str, bytes: &[u8], comment: bool, parts: bool) {
         if bytes.is_empty() || self.signatures.incomplete {
             return;
         }
-        if bytes.len() <= 16 * 1024 * 1024
-            && let Some((rules, informational)) = scan_bytes(bytes, comment)
-        {
+        let scanned = if bytes.len() <= PART {
+            scan_bytes(bytes, comment)
+        } else {
+            parts.then(|| scan_parts(bytes)).flatten()
+        };
+        if let Some((rules, informational)) = scanned {
             self.signatures.files_scanned += 1;
             self.signatures.files_matched += usize::from(!rules.is_empty());
             if informational && rules.len() == 1 {

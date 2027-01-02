@@ -23,18 +23,7 @@ pub struct Package {
 #[cfg(feature = "mcp")]
 use rmcp::schemars;
 
-pub fn npm_name(n: &str) -> bool {
-    let part = |s: &str| {
-        s.starts_with(|c: char| c.is_ascii_alphanumeric())
-            && s.bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
-    };
-    n.len() <= 214
-        && (part(n)
-            || n.strip_prefix('@')
-                .and_then(|s| s.split_once('/'))
-                .is_some_and(|(scope, p)| part(scope) && part(p)))
-}
+pub use adg::registry::npm_name;
 
 pub fn release(v: &str) -> bool {
     let identifiers = |s: &str, prerelease: bool| {
@@ -201,7 +190,17 @@ pub fn review(
         "ecosystem":eco,"name":name,"version":version,"decision":r.decision,"evaluated_at":r.evaluated_at,
         "policy_sha256":r.policy_sha256,"artifact_sha256":artifact,"checks":r.checks,"findings":r.findings,
         "owners_to_verify":suggestions,"install_authorized":false});
-    value["next_step"] = crate::check::next_step(&value).into();
+    let excepted = crate::allow::load(cache).covers(eco, &name, version)
+        && !r
+            .findings
+            .iter()
+            .any(|f| crate::allow::NEVER.contains(&f.rule));
+    value["next_step"] = if excepted {
+        value["exception"] = true.into();
+        "A developer accepted this version with adg allow, so the hook lets it pass.".into()
+    } else {
+        crate::check::next_step(&value).into()
+    };
     Ok((r.decision, value))
 }
 

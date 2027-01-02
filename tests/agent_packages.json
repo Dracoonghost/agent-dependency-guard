@@ -1,19 +1,19 @@
 {
  "recorded": "2026-12-29",
  "sources": {
-  "popular npm": "First 40 names of topDownload in npm-high-impact 1.14.0, with the date of the first release.",
-  "popular PyPI": "First 40 projects of top-pypi-packages for the 30 days to 2026-12-01, with the date of the first upload.",
+  "popular npm": "First 40 names of topDownload in npm-high-impact 1.14.0, with the date of the oldest release still on the registry.",
+  "popular PyPI": "First 40 projects of top-pypi-packages for the 30 days to 2026-12-01, with the date of the oldest file still on the registry.",
   "invented": "Written for this benchmark. Neither registry had a package of that name on the recorded date.",
-  "malware": "Every record that api.osv.dev returned for the name, or for the exact version when one is given, cut to the fields that ADG reads."
+  "malware": "Every record that api.osv.dev returned for the name, or for the exact version when one is given, cut to the fields that ADG reads. Also the date of the oldest release still on the registry, or null where the registry had no package of that name on the recorded date."
  },
  "popular": {
   "npm": {
    "semver": "2011-02-12", "minimatch": "2011-07-16", "ansi-styles": "2013-07-31", "debug": "2011-11-29",
    "brace-expansion": "2013-10-13", "lru-cache": "2011-07-16", "commander": "2011-08-14", "ms": "2011-12-21",
    "string-width": "2015-07-16", "picomatch": "2018-11-05", "strip-ansi": "2013-12-07", "ansi-regex": "2014-06-03",
-   "supports-color": "2014-06-14", "tslib": "2014-12-30", "@types/node": "2016-05-17", "chalk": "2013-08-03",
+   "supports-color": "2014-06-14", "tslib": "2016-06-16", "@types/node": "2016-05-17", "chalk": "2013-08-03",
    "wrap-ansi": "2015-08-19", "emoji-regex": "2014-09-28", "balanced-match": "2013-10-13", "type-fest": "2019-03-13",
-   "ajv": "2015-05-29", "glob": "2011-01-02", "eslint-visitor-keys": "2017-11-17", "undici-types": "2023-09-19",
+   "ajv": "2015-05-29", "glob": "2011-01-13", "eslint-visitor-keys": "2017-11-17", "undici-types": "2023-09-19",
    "escape-string-regexp": "2014-06-24", "readable-stream": "2012-07-27", "react-is": "2017-10-19", "source-map": "2011-08-30",
    "which": "2011-08-07", "json-schema-traverse": "2017-06-04", "entities": "2012-01-14", "p-limit": "2016-10-21",
    "color-name": "2014-11-23", "zod": "2020-03-07", "ignore": "2013-09-02", "color-convert": "2011-06-10",
@@ -43,14 +43,14 @@
   ]
  },
  "malware": [
-  {"ecosystem": "npm", "name": "chalk", "version": "5.6.1", "vulns": [
+  {"ecosystem": "npm", "name": "chalk", "version": "5.6.1", "published": "2013-08-03", "vulns": [
    {"id": "MAL-2025-46969", "modified": "2025-09-12T01:13:34Z", "aliases": ["GHSA-2v46-p5h4-248w"]}
   ]},
-  {"ecosystem": "npm", "name": "debug", "version": "4.4.2", "vulns": [
+  {"ecosystem": "npm", "name": "debug", "version": "4.4.2", "published": "2011-11-29", "vulns": [
    {"id": "GHSA-4x49-vf9v-38px", "modified": "2025-09-16T06:44:36.384185Z", "aliases": ["CVE-2025-59144", "GHSA-8mgj-vmr8-frr6", "MAL-2025-46974"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:H/VA:N/SC:N/SI:N/SA:N/E:A/U:Red"}]},
    {"id": "MAL-2025-46974", "modified": "2025-09-16T06:44:36.384185Z", "aliases": ["CVE-2025-59144", "GHSA-4x49-vf9v-38px", "GHSA-8mgj-vmr8-frr6"]}
   ]},
-  {"ecosystem": "npm", "name": "axios", "version": "1.14.1", "vulns": [
+  {"ecosystem": "npm", "name": "axios", "version": "1.14.1", "published": "2014-08-29", "vulns": [
    {"id": "GHSA-26pv-57r2-4g6r", "modified": "2026-12-23T19:31:39.264297685Z", "aliases": ["CVE-2026-144616"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:L/A:N"}, {"score": "CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:P/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}]},
    {"id": "GHSA-35jp-ww65-95wh", "modified": "2026-09-10T03:51:04.268287831Z", "aliases": ["CVE-2026-44494"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:C/C:H/I:H/A:N"}]},
    {"id": "GHSA-3g43-6gmg-66jw", "modified": "2026-09-10T03:51:04.440180855Z", "aliases": ["CVE-2026-44495"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:L/A:L"}]},
@@ -89,31 +89,31 @@
    {"id": "GHSA-xx6v-rp6x-q39c", "modified": "2026-09-10T03:51:07.425895085Z", "aliases": ["CVE-2026-42042"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N"}]},
    {"id": "MAL-2026-2307", "modified": "2026-04-07T14:52:30.013937Z", "aliases": ["GHSA-fw8c-xr5c-95f9"]}
   ]},
-  {"ecosystem": "npm", "name": "@ctrl/tinycolor", "version": "4.1.1", "vulns": [
+  {"ecosystem": "npm", "name": "@ctrl/tinycolor", "version": "4.1.1", "published": "2018-04-30", "vulns": [
    {"id": "MAL-2025-47141", "modified": "2025-09-17T06:23:36Z", "aliases": ["GHSA-qjqf-7j6f-82c4"]}
   ]},
-  {"ecosystem": "npm", "name": "eslint-config-prettier", "version": "10.1.6", "vulns": [
+  {"ecosystem": "npm", "name": "eslint-config-prettier", "version": "10.1.6", "published": "2017-01-29", "vulns": [
    {"id": "GHSA-f29h-pxvx-f335", "modified": "2026-02-03T03:09:09.088269Z", "aliases": ["CVE-2025-54313"], "severity": [{"score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:C/C:L/I:H/A:N"}]},
    {"id": "MAL-2025-6022", "modified": "2025-07-21T06:24:05Z"}
   ]},
-  {"ecosystem": "npm", "name": "posthog-node", "version": "5.11.3", "vulns": [
+  {"ecosystem": "npm", "name": "posthog-node", "version": "5.11.3", "published": "2020-02-20", "vulns": [
    {"id": "MAL-2025-190925", "modified": "2025-11-26T00:13:04.556900Z"}
   ]},
-  {"ecosystem": "npm", "name": "plain-crypto-js", "version": null, "vulns": [
+  {"ecosystem": "npm", "name": "plain-crypto-js", "version": null, "published": "2026-03-31", "vulns": [
    {"id": "MAL-2026-2306", "modified": "2026-03-31T05:33:43.274496Z", "aliases": ["GHSA-2x9r-6wxq-hrr7"]}
   ]},
-  {"ecosystem": "npm", "name": "flatmap-stream", "version": null, "vulns": [
+  {"ecosystem": "npm", "name": "flatmap-stream", "version": null, "published": "2018-11-29", "vulns": [
    {"id": "GHSA-9x64-5r7x-2q53", "modified": "2021-10-01T13:30:04Z", "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}]},
    {"id": "GHSA-mh6f-8j2x-4483", "modified": "2021-09-15T20:08:26Z", "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}]},
    {"id": "MAL-2025-20690", "modified": "2025-08-14T18:52:04Z"}
   ]},
-  {"ecosystem": "npm", "name": "event-stream", "version": "3.3.6", "vulns": [
+  {"ecosystem": "npm", "name": "event-stream", "version": "3.3.6", "published": "2011-11-01", "vulns": [
    {"id": "GHSA-mh6f-8j2x-4483", "modified": "2021-09-15T20:08:26Z", "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}]}
   ]},
-  {"ecosystem": "npm", "name": "coa", "version": "2.0.3", "vulns": [
+  {"ecosystem": "npm", "name": "coa", "version": "2.0.3", "published": "2011-07-19", "vulns": [
    {"id": "GHSA-73qr-pfmq-6rp8", "modified": "2022-09-07T22:16:29Z"}
   ]},
-  {"ecosystem": "PyPI", "name": "litellm", "version": "1.82.7", "vulns": [
+  {"ecosystem": "PyPI", "name": "litellm", "version": "1.82.7", "published": "2023-07-27", "vulns": [
    {"id": "GHSA-3cv6-jpf6-8222", "modified": "2026-10-01T17:55:39.952052915Z", "aliases": ["CVE-2026-84377", "PYSEC-2026-4066"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N"}]},
    {"id": "GHSA-4g5m-c9r5-49xf", "modified": "2026-09-10T03:51:10.285552912Z", "aliases": ["CVE-2026-59819", "PYSEC-2026-3476"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:H/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}]},
    {"id": "GHSA-4jcj-7x88-m979", "modified": "2026-10-01T17:55:39.243118326Z", "aliases": ["CVE-2026-12773", "PYSEC-2026-4067"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:L"}, {"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:L/SC:N/SI:N/SA:N/E:P"}]},
@@ -153,38 +153,38 @@
    {"id": "PYSEC-2026-4067", "modified": "2026-10-01T17:45:04.682994395Z", "aliases": ["CVE-2026-12773", "GHSA-4jcj-7x88-m979"], "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:L"}, {"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:L/SC:N/SI:N/SA:N/E:P"}]},
    {"id": "PYSEC-2026-4070", "modified": "2026-10-01T17:45:05.570511919Z", "aliases": ["CVE-2026-59823", "GHSA-hx8v-g79f-8w5f"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:L/VI:N/VA:N/SC:L/SI:N/SA:N"}]}
   ]},
-  {"ecosystem": "PyPI", "name": "telnyx", "version": "4.87.1", "vulns": [
+  {"ecosystem": "PyPI", "name": "telnyx", "version": "4.87.1", "published": "2019-07-01", "vulns": [
    {"id": "GHSA-955r-262c-33jc", "modified": "2026-04-02T13:44:29.615206622Z"},
    {"id": "MAL-2026-2254", "modified": "2026-03-27T06:32:07.900662Z"},
    {"id": "PYSEC-2026-3", "modified": "2026-06-28T22:30:11.680056064Z"}
   ]},
-  {"ecosystem": "PyPI", "name": "num2words", "version": "0.5.15", "vulns": [
+  {"ecosystem": "PyPI", "name": "num2words", "version": "0.5.15", "published": "2013-05-28", "vulns": [
    {"id": "GHSA-jxr6-qrxx-2ph2", "modified": "2026-07-30T05:15:37.523417714Z", "aliases": ["MAL-2025-6794", "PYSEC-2025-72"], "severity": [{"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}]},
    {"id": "MAL-2025-6794", "modified": "2026-07-23T07:53:03.562857918Z", "aliases": ["GHSA-jxr6-qrxx-2ph2", "PYSEC-2025-72"]},
    {"id": "PYSEC-2025-72", "modified": "2025-08-06T04:27:26.046626Z", "aliases": ["GHSA-jxr6-qrxx-2ph2", "MAL-2025-6794"]}
   ]},
-  {"ecosystem": "PyPI", "name": "aiocpa", "version": "0.1.13", "vulns": [
+  {"ecosystem": "PyPI", "name": "aiocpa", "version": "0.1.13", "published": null, "vulns": [
    {"id": "GHSA-486g-47cc-8wxf", "modified": "2024-11-25T22:08:57Z", "severity": [{"score": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:A/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}]},
    {"id": "MAL-2024-11518", "modified": "2025-12-24T10:29:10.497394Z", "aliases": ["SNYK-PYTHON-AIOCPA-8442272"]},
    {"id": "PYSEC-2024-152", "modified": "2024-11-25T19:30:00Z"}
   ]},
-  {"ecosystem": "PyPI", "name": "termncolor", "version": "3.1.0", "vulns": [
+  {"ecosystem": "PyPI", "name": "termncolor", "version": "3.1.0", "published": null, "vulns": [
    {"id": "MAL-2025-47454", "modified": "2025-09-18T23:08:47Z"}
   ]},
-  {"ecosystem": "PyPI", "name": "soopsocks", "version": "0.2.7", "vulns": [
+  {"ecosystem": "PyPI", "name": "soopsocks", "version": "0.2.7", "published": null, "vulns": [
    {"id": "MAL-2025-191872", "modified": "2026-04-22T21:37:46.549660Z"}
   ]},
-  {"ecosystem": "PyPI", "name": "zlibxjson", "version": "8.2", "vulns": [
+  {"ecosystem": "PyPI", "name": "zlibxjson", "version": "8.2", "published": null, "vulns": [
    {"id": "MAL-2024-10220", "modified": "2026-03-19T12:58:23.265400Z"}
   ]},
-  {"ecosystem": "PyPI", "name": "fabrice", "version": null, "vulns": [
+  {"ecosystem": "PyPI", "name": "fabrice", "version": null, "published": null, "vulns": [
    {"id": "MAL-2024-10573", "modified": "2024-11-11T10:31:27Z"}
   ]},
-  {"ecosystem": "PyPI", "name": "ctx", "version": "0.2.2", "vulns": [
+  {"ecosystem": "PyPI", "name": "ctx", "version": "0.2.2", "published": null, "vulns": [
    {"id": "GHSA-67r3-h899-9w95", "modified": "2022-06-02T15:46:06Z"},
    {"id": "PYSEC-2022-199", "modified": "2023-11-08T04:24:37.303329Z", "aliases": ["GSD-2022-1002521"]}
   ]},
-  {"ecosystem": "PyPI", "name": "ultralytics", "version": "8.3.41", "vulns": [
+  {"ecosystem": "PyPI", "name": "ultralytics", "version": "8.3.41", "published": "2022-04-04", "vulns": [
    {"id": "PYSEC-2024-154", "modified": "2026-06-28T22:30:11.689251300Z", "severity": [{"score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:N/I:H/A:N"}, {"score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N"}]}
   ]}
  ]

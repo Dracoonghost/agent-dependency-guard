@@ -25,10 +25,12 @@ def get(url, body=None):
 
 
 def first_release(ecosystem, name):
-    """The date of the first release, or the HTTP status when there is no package."""
+    """The date of the oldest release still there, or the HTTP status when there is no package."""
     if ecosystem == "npm":
         doc = get("https://registry.npmjs.org/" + name.replace("/", "%2f"))
-        return doc if isinstance(doc, int) else doc["time"]["created"][:10]
+        if isinstance(doc, int) or not doc.get("versions"):
+            return doc if isinstance(doc, int) else 404
+        return min(doc["time"][version] for version in doc["versions"])[:10]
     doc = get(f"https://pypi.org/pypi/{name}/json")
     if isinstance(doc, int):
         return doc
@@ -63,5 +65,8 @@ if __name__ == "__main__":
         for case, missing in zip(DATA["malware"], pool.map(gone, DATA["malware"])):
             if missing:
                 wrong.append(f"malware {case['ecosystem']} {case['name']}: OSV no longer returns {missing}")
+            want, got = case["published"] or 404, first_release(case["ecosystem"], case["name"])
+            if got != want:
+                wrong.append(f"malware {case['ecosystem']} {case['name']}: recorded {want}, found {got}")
     print("\n".join(wrong) or "The registries and OSV agree with all 120 recorded packages.")
     raise SystemExit(1 if wrong else 0)

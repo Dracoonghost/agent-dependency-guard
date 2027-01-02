@@ -86,6 +86,13 @@ jobs:
       - run: python3 tests/test_connect.py
       - run: python3 tests/test_agent_flow.py
       - run: python3 tests/test_agent_commands.py
+      - run: python3 tests/test_registry_check.py
+      - run: python3 tests/test_malware_list.py
+      - run: python3 tests/test_malware_commands.py
+      - run: python3 tests/test_full_set.py
+      - run: python3 tests/test_full_set_pypi.py
+      - run: python3 tests/test_allow.py
+      - run: python3 tests/test_plugin.py
       - run: python3 tests/test_detection.py
       - run: python3 tests/test_indicator_accuracy.py
       - run: python3 tests/test_phase1.py

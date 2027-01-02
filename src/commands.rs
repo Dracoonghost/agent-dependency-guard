@@ -105,7 +105,7 @@ fn name(words: &[Word]) -> Option<&str> {
 
 /// Remove keywords, harmless variables and `timeout`. The flag is false after
 /// a keyword. Return nothing for syntax or variables that need a stop.
-fn strip(mut words: &[Word]) -> Option<(&[Word], bool)> {
+pub fn strip(mut words: &[Word]) -> Option<(&[Word], bool)> {
     let mut plain = true;
     while let Some(first) = words.first() {
         let text = first.text.as_str();
@@ -164,7 +164,7 @@ fn strip(mut words: &[Word]) -> Option<(&[Word], bool)> {
     Some((words, plain))
 }
 
-fn enter(from: &Path, cmd: &Command, words: &[Word]) -> Option<PathBuf> {
+pub fn enter(from: &Path, cmd: &Command, words: &[Word]) -> Option<PathBuf> {
     let [_, target] = words else { return None };
     let target = literal(target)?;
     if cmd.after != Join::And
@@ -188,7 +188,7 @@ fn enter(from: &Path, cmd: &Command, words: &[Word]) -> Option<PathBuf> {
 }
 
 /// Programs that only print, search or record their arguments.
-fn is_text(words: &[Word]) -> bool {
+pub fn is_text(words: &[Word]) -> bool {
     let Some(program) = name(words) else {
         return words.is_empty();
     };

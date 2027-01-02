@@ -23,7 +23,7 @@ Without a valid binding the archive stays unopened and the result is UNKNOWN. A 
 | Command | Coverage |
 |---|---|
 | `adg` or `adg init [PATH]` | Read-only discovery and next steps. No network or project changes. |
-| `adg check [PATH]` | Review every supported input in one directory or select one manifest, source file, npm tarball, pure wheel or ADG lock. Offline, built-in policy. Use `--json` for the per-input reports or `--cache DIR` for local evidence. |
+| `adg check [PATH]` | Review every supported input in one directory or select one manifest, source file, npm tarball, wheel or ADG lock. Offline, built-in policy. Use `--json` for the per-input reports or `--cache DIR` for local evidence. |
 | `adg ui [PATH]` | [Open a local browser report](install.md#browser-reports). Use --demo for fictional examples or --output FILE.html to export without opening. |
 | `adg inspect SOURCE` | [Static indicators](pre-push.md#inspect-a-file) for a Python, JavaScript, TypeScript or npm input. Use `--integrity SRI` for one compressed npm tarball. |
 | `adg cache-npm NAME VERSION FILE.tgz --integrity SRI --cache DIR` | [Bind trusted bytes to an exact npm pin](agent-setup.md#supply-an-npm-archive) for later offline checks. Writes the private cache and returns the review exit code. |
@@ -48,6 +48,9 @@ Without a valid binding the archive stays unopened and the result is UNKNOWN. A 
 | `adg scan --requirements FILE` | Read one numeric exact pin per line, ignoring empty lines and whole-line comments. |
 | `adg scan --project DIR` | Read only static project.dependencies from pyproject.toml. Optional, build and dependency groups are excluded. |
 | `adg policy validate --policy FILE` | Check v1 TOML. No implicit project policy discovery. |
+| `adg --public --cache DIR malware update` | Download OSV's public npm and PyPI exports and keep the packages recorded as malware in the cache. Name archive files instead of `--public` to stay offline. See [the local malware list](agent-setup.md#keep-a-local-malware-list). |
+| `adg --cache DIR malware status` | Show when the list was built and how many packages it names. |
+| `adg --public --cache DIR packages npm NAME...` | Print every package and version that a plain install of the names would bring in, as the registry lists them now. Use `pypi` for PyPI, and `--pre` to count pre-releases. Nothing is installed or downloaded. Exit 12 when the set is not complete. See [every package of an install](agent-setup.md#check-every-package-of-an-install). |
 | `adg serve --lock LOCK.json` | Optional MCP feature. Offline, immutable startup snapshot over stdio. |
 
 Use --json for machine-readable scan reports, --offline to explicitly forbid the network and --policy with a trusted file. Static scans do not invoke Python. Only resolve runs an explicitly chosen Python interpreter and pinned pip wheel. No command installs packages.
@@ -100,6 +103,10 @@ The fixture generator writes an example review.json. Its schema_version is 1, ro
 ADG reads Requires-Dist directly, traverses cycles with a visited set and rejects missing or unreachable nodes, conflicting providers and changed files. Unsupported edges cause UNKNOWN. The graph digest covers the lock, derived edges, policy digest and scanner version. It does not attest origin, verify target compatibility or prove that the lock itself was trusted.
 
 Policy keys are schema_version, require_advisories, max_age_seconds, shared, owners and optional deny. Use canonical distribution names and lowercase import prefixes. Quote dotted TOML keys. Ownership comparisons conservatively fold ASCII case. The full policy replaces the default. Guard the policy outside the agent's writable area.
+
+## Exceptions
+
+`adg --cache DIR allow NAME@VERSION --ecosystem npm|pypi` lets the hook pass one exact version. It runs only at a terminal. `--list` shows the exceptions and `--remove` takes one back. See [accept one version yourself](agent-setup.md#accept-one-version-yourself). Project checks with `adg scan` and `adg check` do not use exceptions.
 
 ## Live requests and shell hooks
 

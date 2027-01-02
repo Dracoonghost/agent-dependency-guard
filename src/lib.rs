@@ -3,9 +3,12 @@
 mod archive;
 pub mod assessment;
 pub use assessment::Assessment;
+pub mod closure;
 pub mod lock;
+pub mod malware;
 pub mod markers;
 pub mod project;
+pub mod registry;
 mod requirements;
 pub mod resolve;
 pub mod rules;
@@ -59,12 +62,11 @@ pub fn bounded(path: &Path, max: usize) -> Result<Vec<u8>> {
     Ok(b)
 }
 pub fn local(path: &Path) -> Result<Wheel> {
-    wheel::parse(
-        path.file_name()
-            .and_then(|s| s.to_str())
-            .context("filename")?,
-        &bounded(path, archive::MAX)?,
-    )
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .context("filename")?;
+    wheel::parse(name, &bounded(path, wheel::max_bytes(name))?)
 }
 pub fn canonical(s: &str) -> Result<String> {
     ensure!(
@@ -317,6 +319,14 @@ impl Report {
             "static-malware-analysis".into(),
             "bounded source indicators and embedded YARA-X signatures".into(),
         );
+        let compiled: usize = wheels.iter().map(|w| w.compiled_files).sum();
+        if compiled > 0 {
+            let s = if compiled == 1 { "" } else { "s" };
+            self.checks.insert(
+                "compiled-code".into(),
+                format!("{compiled} compiled file{s}: signature scan only, code not reviewed"),
+            );
+        }
         let mut files = BTreeMap::new();
         let mut names = BTreeSet::new();
         let mut roots: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -327,7 +337,7 @@ impl Report {
                 rule.evaluate(w, self);
             }
             let n = &w.name;
-            if !names.insert(n) {
+            if !w.fork && !names.insert(n) {
                 self.finding(
                     Block,
                     "identity.duplicate",
@@ -372,7 +382,8 @@ impl Report {
             for reason in &w.concerns {
                 self.incomplete("layout.unsupported", reason);
             }
-            for f in &w.files {
+            // A fork takes the place of the first version, never a place beside it.
+            for f in w.files.iter().filter(|_| !w.fork) {
                 if let Some(prev) = files.insert(f.to_ascii_lowercase(), n) {
                     self.finding(
                         Block,
@@ -401,14 +412,15 @@ impl Report {
                     );
                 }
             }
-            for path in &w.files {
+            for path in w.files.iter().filter(|_| !w.fork) {
                 if let Some(m) = path.strip_suffix(".py") {
-                    let key = m
-                        .strip_suffix("/__init__")
-                        .unwrap_or(m)
-                        .replace('/', ".")
-                        .to_ascii_lowercase();
-                    if let Some(other) = modules.insert(key.clone(), n) {
+                    let written = m.strip_suffix("/__init__").unwrap_or(m).replace('/', ".");
+                    let key = written.to_ascii_lowercase();
+                    // One distribution can hold `Cython` and `cython.py`, which
+                    // Python reads as two modules.
+                    if let Some((other, first)) = modules.insert(key.clone(), (n, written.clone()))
+                        && (other != n || first == written)
+                    {
                         self.finding(
                             Block,
                             "import.collision",
@@ -468,7 +480,7 @@ impl Report {
         for (key, owner) in &p.owners {
             let mut part = key.as_str();
             while let Some((prefix, _)) = part.rsplit_once('.') {
-                if let Some(provider) = modules.get(prefix)
+                if let Some((provider, _)) = modules.get(prefix)
                     && *provider != owner
                 {
                     self.finding(
@@ -497,7 +509,7 @@ impl Report {
             for module in &w.imports {
                 let mut parent = module.as_str();
                 while let Some((prefix, _)) = parent.rsplit_once('.') {
-                    if let Some(owner) = modules.get(&prefix.to_ascii_lowercase())
+                    if let Some((owner, _)) = modules.get(&prefix.to_ascii_lowercase())
                         && **owner != w.name
                     {
                         self.finding(
@@ -519,7 +531,10 @@ impl Report {
 
 pub fn add_wheel(wheels: &mut Vec<Wheel>, w: Wheel) -> Result<()> {
     let entries = wheels.iter().map(|item| item.files.len()).sum::<usize>() + w.files.len();
-    ensure!(entries <= 25000 && wheels.len() < 100, "inventory capacity");
+    ensure!(
+        entries <= 250_000 && wheels.len() < 1000,
+        "inventory capacity"
+    );
     wheels.push(w);
     Ok(())
 }

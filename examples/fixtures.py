@@ -7,12 +7,13 @@ from pathlib import Path
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED, ZIP_STORED
 
 
-def make(directory, name, paths, *, version="1.0", metadata="", contents=None, stored=False, corrupt=False, universal=False):
+def make(directory, name, paths, *, version="1.0", metadata="", contents=None, stored=False, corrupt=False, universal=False, platform=None, wheel_tags=None):
     dist = name.replace("-", "_")
     stem = f"{dist}-{version}"
     info = stem + ".dist-info"
     tag = "py2.py3" if universal else "py3"
-    output = Path(directory) / (stem + f"-{tag}-none-any.whl")
+    # `platform` is a full tag of a wheel with compiled files, as python-abi-platform.
+    output = Path(directory) / (f"{stem}-{platform}.whl" if platform else f"{stem}-{tag}-none-any.whl")
     files = {path: b"# Inert ADG fixture\n" for path in paths}
     if contents:
         files.update(contents)
@@ -22,8 +23,14 @@ def make(directory, name, paths, *, version="1.0", metadata="", contents=None, s
     files[info + "/WHEEL"] = b"Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
     if universal:
         files[info + "/WHEEL"] += b"Tag: py2-none-any\n"
+    if platform:
+        pythons, abis, systems = (part.split(".") for part in platform.split("-"))
+        files[info + "/WHEEL"] = b"Wheel-Version: 1.0\nRoot-Is-Purelib: false\n" + "".join(
+            f"Tag: {tag}\n" for tag in wheel_tags or (f"{p}-{a}-{s}" for p in pythons for a in abis for s in systems)).encode()
     rows = []
     for path, data in files.items():
+        if path.endswith("/"):
+            continue
         digest = hashlib.sha256(data).digest()
         value = base64.urlsafe_b64encode(digest).decode().rstrip("=")
         rows.append(f"{path},sha256={value},{len(data)}\n")
@@ -34,7 +41,7 @@ def make(directory, name, paths, *, version="1.0", metadata="", contents=None, s
         for path, data in files.items():
             member = ZipInfo(path)
             member.compress_type = ZIP_STORED if stored else ZIP_DEFLATED
-            member.external_attr = 0o100644 << 16
+            member.external_attr = 0o40755 << 16 | 0x10 if path.endswith("/") else 0o100644 << 16
             archive.writestr(member, data)
     return output
 

@@ -92,7 +92,8 @@ pub fn review(path: &Path, r: &mut Report) -> Result<Vec<Wheel>> {
             );
             continue;
         }
-        let Ok(w) = wheel::parse(f, &bytes) else {
+        let parsed = wheel::parse(f, &bytes).ok();
+        let Some(w) = parsed.filter(|w| wheel::valid_version(&w.version)) else {
             r.incomplete("wheel.invalid-or-unsupported", f);
             continue;
         };

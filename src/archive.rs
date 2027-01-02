@@ -6,6 +6,33 @@ use flate2::{Decompress, FlushDecompress, Status};
 use std::{collections::BTreeMap, time::Instant};
 
 pub const MAX: usize = 50 * 1024 * 1024;
+/// How much one archive may hold.
+#[derive(Clone, Copy)]
+pub struct Limits {
+    /// The archive itself.
+    pub archive: usize,
+    entry: usize,
+    total: usize,
+    seconds: u64,
+    /// Whether members that only name a folder are passed over.
+    folders: bool,
+}
+pub const PLAIN: Limits = Limits {
+    archive: MAX,
+    entry: 25 << 20,
+    total: 200 << 20,
+    seconds: 10,
+    folders: false,
+};
+/// A wheel with compiled files. Its libraries are large, and the tools that
+/// build these wheels list the folders as members too.
+pub const COMPILED: Limits = Limits {
+    archive: 100 << 20,
+    entry: 256 << 20,
+    total: 1 << 30,
+    seconds: 30,
+    folders: true,
+};
 pub struct Entry {
     pub hash: String,
     pub size: usize,
@@ -36,16 +63,17 @@ pub(crate) fn visit(
     data: &[u8],
     visitor: impl FnMut(&str, &[u8]) -> Result<()>,
 ) -> Result<BTreeMap<String, Entry>> {
-    visit_entries(data, false, visitor)
+    visit_entries(data, false, PLAIN, visitor)
 }
 
 // Inspection may retain a literal template directory. Never expand it or
 // allow that path in the staging reader.
 pub(crate) fn inspect(
     data: &[u8],
+    limits: Limits,
     visitor: impl FnMut(&str, &[u8]) -> Result<()>,
 ) -> Result<BTreeMap<String, Entry>> {
-    visit_entries(data, true, visitor)
+    visit_entries(data, true, limits, visitor)
 }
 
 fn valid_path(path: &str, inspection: bool) -> bool {
@@ -76,10 +104,11 @@ fn valid_path(path: &str, inspection: bool) -> bool {
 fn visit_entries(
     data: &[u8],
     inspection: bool,
+    limits: Limits,
     mut visitor: impl FnMut(&str, &[u8]) -> Result<()>,
 ) -> Result<BTreeMap<String, Entry>> {
     let started = Instant::now();
-    ensure!((22..=MAX).contains(&data.len()), "archive size");
+    ensure!((22..=limits.archive).contains(&data.len()), "archive size");
     let end = data.len() - 22;
     let footer = &data[end..];
     ensure!(
@@ -101,8 +130,12 @@ fn visit_entries(
     let mut total = 0;
     let mut map = BTreeMap::new();
     let mut seen = std::collections::BTreeSet::new();
+    let mut folders = std::collections::BTreeSet::new();
     for _ in 0..count {
-        ensure!(started.elapsed().as_secs() < 10, "archive time limit");
+        ensure!(
+            started.elapsed().as_secs() < limits.seconds,
+            "archive time limit"
+        );
         let h = slice(data, pos, 46)?;
         ensure!(
             h.starts_with(b"PK\x01\x02") && large(h, 42) == local && small(h, 34) == 0,
@@ -113,22 +146,29 @@ fn visit_entries(
         let size = large(h, 24);
         total += size;
         ensure!(
-            (1..=512).contains(&n) && size <= 25 * 1024 * 1024 && total <= 200 * 1024 * 1024,
+            (1..=512).contains(&n) && size <= limits.entry && total <= limits.total,
             "entry limit"
         );
+        let raw = slice(data, pos + 46, n)?;
+        let folder = limits.folders && raw.ends_with(b"/") && size == 0;
+        let kind = large(h, 38) >> 28;
         ensure!(
             small(h, 8) & !0x806 == 0
                 && matches!(small(h, 10), 0 | 8)
-                && matches!(large(h, 38) >> 28, 0 | 8)
                 && (large(h, 38) >> 16) & 0o7000 == 0
-                && large(h, 38) & 0x10 == 0,
+                && if folder {
+                    matches!(kind, 0 | 4)
+                } else {
+                    matches!(kind, 0 | 8) && large(h, 38) & 0x10 == 0
+                },
             "unsupported member"
         );
         ensure!(large(h, 30) == 0, "extra fields unsupported");
-        let raw = slice(data, pos + 46, n)?;
-        let path = std::str::from_utf8(raw)?;
+        let name = std::str::from_utf8(raw)?;
+        let path = name.strip_suffix('/').filter(|_| folder).unwrap_or(name);
+        let names = if folder { &mut folders } else { &mut seen };
         ensure!(
-            valid_path(path, inspection) && seen.insert(path.to_ascii_lowercase()),
+            valid_path(path, inspection) && names.insert(path.to_ascii_lowercase()),
             "unsafe or duplicate path"
         );
         let header = slice(data, local, 30)?;
@@ -172,6 +212,9 @@ fn visit_entries(
             bytes.len() == size && crc32fast::hash(bytes) as usize == large(h, 16),
             "entry mismatch"
         );
+        if folder {
+            continue;
+        }
         visitor(path, bytes)?;
         map.insert(
             path.to_owned(),
@@ -187,6 +230,7 @@ fn visit_entries(
         );
     }
     ensure!(pos == end && local == start, "unexpected archive content");
+    ensure!(folders.is_disjoint(&seen), "member path conflict");
     for path in &seen {
         ensure!(
             !path

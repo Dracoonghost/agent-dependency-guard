@@ -33,6 +33,10 @@ pub struct Setup {
     /// Stop all recognized direct installs, including pins with clean evidence.
     #[arg(long)]
     hold: bool,
+    /// Let the hook ask the public npm or PyPI registry whether a named package
+    /// exists and when it was first published. Off unless given.
+    #[arg(long, conflicts_with = "git_only")]
+    registry: bool,
     /// Include Git pre-push in the same plan. Always on for sync.
     #[arg(long)]
     git: bool,
@@ -91,6 +95,7 @@ fn settings(
     cache: &str,
     policy: Option<&str>,
     hold: bool,
+    registry: bool,
 ) -> Result<Files> {
     let mut files = Files::new();
     let mut args = vec!["serve", "--live", "--offline", "--cache", cache];
@@ -107,7 +112,8 @@ fn settings(
     let policy_arg = policy
         .map(|p| format!(" --policy '{p}'"))
         .unwrap_or_default();
-    let cmd = format!("'{exe}' hook {name} --offline --cache '{cache}'{policy_arg}{mode}");
+    let reach = if registry { "--registry" } else { "--offline" };
+    let cmd = format!("'{exe}' hook {name} {reach} --cache '{cache}'{policy_arg}{mode}");
     // Normalize missing/failed executables to the clients' blocking exit status.
     let cmd = format!("{cmd} || exit 2");
     let event = json!({"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":cmd}]}]}});
@@ -291,7 +297,14 @@ pub fn run(
     let mut clients = Vec::new();
     for c in selected {
         clients.push(format!("{c:?}").to_lowercase());
-        plan.extend(settings(c, &exe, dir, policy.as_deref(), setup.hold)?);
+        plan.extend(settings(
+            c,
+            &exe,
+            dir,
+            policy.as_deref(),
+            setup.hold,
+            setup.registry,
+        )?);
     }
     if use_git {
         let policy_arg = policy
@@ -359,7 +372,7 @@ pub fn run(
     }
     if as_json {
         let mut result = json!({"clients":clients,"files":actions,"applied":setup.apply&&!conflict,
-            "conflict":conflict,"hold":setup.hold,"cache":dir,"network":false,"install_authorized":false,
+            "conflict":conflict,"hold":setup.hold,"registry":setup.registry,"cache":dir,"network":false,"install_authorized":false,
             "git":use_git,"strict":setup.strict,"executable":exe,"policy":policy,"project":root,"configuration":plan});
         if setup.verify {
             result["settings_verified"] = verified.into();
@@ -408,6 +421,9 @@ pub fn run(
                     "stop recognized installs on BLOCK, REVIEW or UNKNOWN"
                 }
             );
+            if setup.registry {
+                println!("  Registry ask public npm and PyPI whether a named package exists");
+            }
         }
         let changes = actions.values().any(|s| matches!(*s, "create" | "remove"));
         for (path, action) in actions {
